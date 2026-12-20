@@ -5,13 +5,13 @@ _Governed Multi-Agent Claims Adjudication on AWS_
 Last updated: 2026-12-20 (end of session 6; Phase 4 deployed, verified and committed locally; not pushed)
 
 ## Current phase
-**Phase 4 (agents) is complete: deployed, verified live and committed (1a435bd platform, d639fdc agents; with eda5367 for Phase 3 these three commits are NOT pushed).** Live results after the code-review fixes were redeployed: `make smoke` 34/34 and `make demo` 5/5 scenarios with real models (`docs/results/demo.md`). Local gate: `make test` (ruff + 343 tests) and `make synth` (cdk-nag) clean; mypy clean on `agents mcp_servers policies scripts` except one old error in `scripts/aurora_setup.py:81`. Working tree clean except any doc edits made after the commits.
+**Phase 4 (agents) is complete: deployed, verified live and committed (1a435bd platform, d639fdc agents, b3b1e20 README and STATUS; all pushed to origin/main).** Live results after the code-review fixes were redeployed: `make smoke` 34/34 and `make demo` 5/5 scenarios with real models (`docs/results/demo.md`). Local gate: `make test` (ruff + 343 tests) and `make synth` (cdk-nag) clean; mypy clean on `agents mcp_servers policies scripts` except one old error in `scripts/aurora_setup.py:81`. Working tree clean except any doc edits made after the commits.
 
 **Next: Phase 5 (guardrails and safety)**, see the plan below. Nothing blocks it; all five stacks are still deployed (no hourly charges; Aurora auto-pauses). Run `make destroy` when the work block ends (order: Agents, Gateway, KnowledgeBase, Data, Security; never yet exercised).
 
 ## Next session: Phase 5 plan (guardrails and safety)
 Follow the CLAUDE.md working rules: research current AWS docs first, write `docs/adr/0005-...md`, show plan, resource list and cost, ask before deploying anything.
-1. **Push first** (ask the user): `origin/main` lacks eda5367, 1a435bd and d639fdc.
+1. Everything through b3b1e20 is pushed; `origin/main` is current.
 2. **Research (read-only)** Bedrock Guardrails in us-east-1: content filters, prompt-attack filter, PII filters, denied topics, contextual grounding, and **Automated Reasoning** (availability, cost, CDK L1 shape `CfnGuardrail`). Spec 4.6 and 4.7 are the requirements. Check whether `ApplyGuardrail` or attaching a guardrail to `ChatBedrockConverse` fits our `BedrockLLM` seam (`agents/shared/llm.py`).
 3. **Build** (local first, FakeLLM tests): a guardrail in CDK (SecurityStack or new), wired into `BedrockLLM` for every worker and the Adjudicator; input guardrail on FNOL text and output guardrail on letters; a guardrail intervention must fail closed (escalate), never retry around it; keep the existing spotlighting, Pydantic validation and PII check on letters as further layers.
 4. **Adversarial eval set** (`evals/datasets/`): injection variants (hidden instructions, role-play, tool-call smuggling, amount manipulation), PII leakage into letters, attempts to get the Adjudicator to approve or to pay without review. Offline cases use scripted models; live cases run through `make demo`-style script. New agent behavior needs an eval case.

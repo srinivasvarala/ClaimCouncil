@@ -2,7 +2,7 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Last updated: 2026-12-20 (end of session 6; Phase 4 deployed, verified and committed locally; not pushed)
+Last updated: 2026-12-20 (end of session 6; Phase 4 deployed, verified, committed and pushed)
 
 ## Current phase
 **Phase 4 (agents) is complete: deployed, verified live and committed (1a435bd platform, d639fdc agents, b3b1e20 README and STATUS; all pushed to origin/main).** Live results after the code-review fixes were redeployed: `make smoke` 34/34 and `make demo` 5/5 scenarios with real models (`docs/results/demo.md`). Local gate: `make test` (ruff + 343 tests) and `make synth` (cdk-nag) clean; mypy clean on `agents mcp_servers policies scripts` except one old error in `scripts/aurora_setup.py:81`. Working tree clean except any doc edits made after the commits.
@@ -68,7 +68,7 @@ Research and decisions are in `docs/adr/0004-agents-runtime-memory-identity.md` 
 Deployed Security, Gateway and Agents; `BUDGET_EMAIL` was supplied at deploy time only. Live results and the problems found by deploying are at the end of ADR 0004. Models in use: Haiku 4.5 (workers) and Sonnet 4.6 (Adjudicator, judge): the 5.5 family is listed but not enabled for this account.
 Later phases: 5 guardrails and safety, 6 observability and evals, 7 UI and polish.
 
-Other pending items: implement `make verify-teardown`; **`make destroy` has never been run, test it in a throwaway moment before relying on it** (order: Gateway, KnowledgeBase, Data, Security; the Cohere agreement and CDKToolkit stay); add gitleaks to CI and pre-commit. Git: Phases 0-2 are committed and pushed; Phase 3 is committed (eda5367) but **not pushed**; **all Phase 4 work is uncommitted in the working tree** (commit it when the user asks; run `make test` first, `tests/test_no_secrets.py` guards against ARNs and keys). `/security-review` failed because `origin/HEAD` is not set locally: run `git remote set-head origin -a` first.
+Other pending items: implement `make verify-teardown`; **`make destroy` has never been run, test it in a throwaway moment before relying on it** (order: Gateway, KnowledgeBase, Data, Security; the Cohere agreement and CDKToolkit stay); add gitleaks to CI and pre-commit. Git: everything through Phase 4 is committed and pushed to origin/main (run `make test` before committing; `tests/test_no_secrets.py` guards against ARNs and keys). `/security-review` failed because `origin/HEAD` is not set locally: run `git remote set-head origin -a` first.
 
 ## Session handoff notes (read before touching AWS)
 - **Phase 4 lessons (details in ADR 0004):** this account can invoke only Haiku 4.5, Sonnet 4.6 and Opus 4.5/4.6 (the 5.5 family is listed but AccessDenied; probe with a tiny `bedrock-runtime converse` call before assuming a model works); AgentCore creates the runtime log group itself (do not pre-create it); a JWT runtime session belongs to one user (use a new session id when a different user calls); a claim's LangGraph thread keeps state, so new runs on a finished claim use a fresh thread; keep model text fields short (strict Pydantic caps fail closed); never pass a secret as a CloudFormation property (stack events keep resolved properties for 90 days).

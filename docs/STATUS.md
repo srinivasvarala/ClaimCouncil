@@ -34,6 +34,11 @@ Last updated: 2026-12-20 (end of session 4; Phase 3 starts in a new session)
 - Paused-cluster test: first KB Retrieve fails after ~4 s with a "resuming after being auto-paused" ValidationException, retry succeeds. `agents/shared/retriever.py` has resume-aware retry (unit-tested). 37 tests pass.
 - Note: cdk-nag 3.x registers packs via `Validations.of(app).add_plugins(...)`, not Aspects; suppress with `Validations.of(x).acknowledge(cdk.Acknowledgment(id=..., reason=...))`; Cognito Plus-tier rule is now COG8
 
+## GitHub
+- Public repo: https://github.com/srinivasvarala/ClaimCouncil (branch `main`, remote `origin`). Commits use the GitHub no-reply email, set repo-locally (`git config --local user.email`); never use the personal address.
+- Description and 14 topics are set (aws, amazon-bedrock, bedrock-agentcore, langgraph, multi-agent, rag, hybrid-search, mcp, guardrails, cedar, aws-cdk, genai, llm-evaluation, observability). The description lists the full target feature set; the README status section says which phases are done. Consider a roadmap table (done / in progress per capability) in the README.
+- To do on GitHub: add a gitleaks workflow, and enable secret scanning + push protection in repo settings.
+
 ## Next: Phase 3 plan (MCP tools + AgentCore Gateway + Cedar)
 Read `docs/spec.md` sections 4.3 (MCP), 4.4 (authN/Z) and 4.5 (Cedar) first. Order of work:
 1. **Research first (CLAUDE.md rule):** read the current AWS docs for AgentCore Gateway (Lambda and OpenAPI targets, inbound JWT auth, outbound auth), AgentCore Policy (policy engine, Cedar schema for Gateway tools, how a policy engine attaches to a Gateway, enforcement modes) and the L1 constructs `CfnGateway`, `CfnGatewayTarget`, `CfnPolicyEngine`, `CfnPolicy` in aws-cdk-lib (check required properties with `inspect.signature`). Record findings here and in an ADR (0003).

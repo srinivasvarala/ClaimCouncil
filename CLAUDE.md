@@ -11,7 +11,7 @@ Governed multi-agent insurance claims adjudication on Amazon Bedrock AgentCore +
 - Python 3.12, `uv` for dependencies (`uv.lock` committed)
 - AWS CDK (Python), region `us-east-1`
 - Bedrock AgentCore (Runtime, Gateway, Identity, Memory, Policy, Evaluations, Observability)
-- LangGraph for orchestration, `langchain-mcp-adapters` for MCP, A2A for the Fraud agent
+- LangGraph for orchestration, our own `GatewayClient` (JSON-RPC over httpx) for MCP because `langchain-mcp-adapters` is archived (ADR 0004), A2A for the Fraud agent
 - Bedrock models, cost-tiered (Nova Lite / Claude Haiku workers; Sonnet only for Adjudicator and eval judge). Model IDs live in `config/models.yaml`
 - Bedrock KB on Aurora Serverless v2 pgvector (hybrid search), DynamoDB on-demand, S3, Lambda, Cognito
 - Cedar for tool-level policy, Bedrock Guardrails (incl. Automated Reasoning)
@@ -20,7 +20,7 @@ Governed multi-agent insurance claims adjudication on Amazon Bedrock AgentCore +
 `infra/` CDK app · `agents/{orchestrator,fraud,shared}` · `mcp_servers/` · `policies/` (cedar + tests, guardrail rules) · `data/` synthetic data · `evals/` · `ui/` · `docs/`
 
 ## Commands (Makefile, once created)
-`make test` · `make synth` · `make data` · `make corpus` · `make seed` (dry run; `APPLY=1` writes) · `make smoke` (live gateway auth matrix; creates and deletes temp Cognito users, costs under a cent) · `make deploy` · `make destroy` (never yet exercised) · `make bootstrap` (already done). Scripts: `scripts/warmup.py`, `scripts/ingest.py [--reset]`, `scripts/aurora_setup.py`; eval: `uv run python -m evals.retrieval_eval`. Tool Lambdas live in `mcp_servers/`, Cedar in `policies/cedar/` (one statement per file, tested with cedarpy). Not implemented yet: `make eval`, `make ui`, `make verify-teardown`.
+`make test` · `make synth` · `make data` · `make corpus` · `make seed` (dry run; `APPLY=1` writes) · `make smoke` (live gateway auth matrix incl. `record_approval`; creates and deletes temp Cognito users, costs under a cent) · `make demo` (live: the 5 scenarios through the deployed orchestrator, costs cents, writes `docs/results/demo.md`; deploy first) · `make deploy` · `make destroy` (never yet exercised) · `make bootstrap` (already done). Scripts: `scripts/warmup.py`, `scripts/ingest.py [--reset]`, `scripts/aurora_setup.py`; eval: `uv run python -m evals.retrieval_eval`. Agents live in `agents/` (offline tests in `tests/agents/` use scripted models, real tools on moto and real Cedar); seed evals in `evals/datasets/agents_seed.jsonl`. Tool Lambdas live in `mcp_servers/`, Cedar in `policies/cedar/` (one statement per file, tested with cedarpy). Not implemented yet: `make eval`, `make ui`, `make verify-teardown`.
 
 ## Conventions
 - **Cost first.** No NAT gateway, no OpenSearch Serverless, no always-on compute. Prefer scale-to-zero or pay-per-use. Log retention 3 days. Ask before adding anything with an hourly charge.

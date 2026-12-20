@@ -54,14 +54,14 @@ Data: S3, DynamoDB (on-demand), Aurora Serverless v2 PostgreSQL + pgvector (min 
 ### 3.1 Agent roster
 | Agent | Runtime | Model | Tools | Output |
 |---|---|---|---|---|
-| Intake | orchestrator graph node | Nova Lite | `create_claim` | structured `Claim` |
-| Coverage | orchestrator node | Claude Haiku | KB retrieve, `get_policy` | `CoverageFinding` with citations |
-| Fraud / SIU | separate Runtime (A2A) | Nova Lite | `claim_history`, `vendor_watchlist` | `FraudAssessment` (score, signals) |
-| Valuation | orchestrator node | Nova Lite | valuation OpenAPI tool | `Valuation` (gross, depreciation, deductible, net) |
-| Adjudicator | orchestrator node (supervisor) | Claude Sonnet | `issue_payment` (Cedar gated) | `Decision` |
-| Communications | orchestrator node | Claude Haiku | none | letter text |
+| Intake | orchestrator graph node | Claude Haiku 5.5 | code calls `create_claim` / `get_claim`; the model only summarizes and flags injection | `IntakeResult` |
+| Coverage | orchestrator node | Claude Haiku 5.5 | read-only `search_policy_documents` loop (max 4 calls); code loads the policy | `CoverageFinding` with validated citations |
+| Fraud / SIU | separate Runtime (A2A) | Claude Haiku 5.5 | read-only `claim_history`, `vendor_watchlist` pinned to the claim's claimant and vendor; deterministic score floor | `FraudAssessment` (score, signals) |
+| Valuation | orchestrator node | Claude Haiku 5.5 (explanation only) | code calls `estimate_repair`, `depreciate`; code computes every amount | `Valuation` (gross, depreciation, deductible, net) |
+| Adjudicator | orchestrator node (supervisor) | Claude Sonnet 5.5 | none; proposes only. Deterministic rules (`rules.py`) decide outcome and amounts; code then calls `record_decision` | `FinalDecision` |
+| Communications | orchestrator node | Claude Haiku 5.5 | none | letter text (PII and dollar-amount checked) |
 
-Model IDs are configuration (`config/models.yaml`), not hardcoded. Confirm availability in us-east-1 before use.
+Model IDs are configuration (`config/models.yaml`), not hardcoded (verified available in us-east-1 on 2026-12-20). Code makes every state-changing tool call; models never do (ADR 0004).
 
 ### 3.2 LangGraph state (sketch)
 ```python
@@ -80,8 +80,9 @@ class ClaimState(TypedDict):
     letter: str | None
     audit: list[AuditEvent]
 ```
-Flow: `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → (interrupt if needs_human) → pay_or_close → comms`.
-Checkpointer: AgentCore Memory (fallback: DynamoDB saver).
+The shipped state (`agents/orchestrator/state.py`) holds plain JSON dicts only and never a token; tokens live in a per-request `Deps` object.
+Flow: `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → commit_decision → (interrupt at human_review if ESCALATE) → pay_or_close → comms`. Any halt (denied tool call, failed commit) ends the run without retrying around the denial.
+Checkpointer: AgentCore Memory (`AgentCoreMemorySaver`, fixed `actor_id`, `thread_id` = claim id; fallback: DynamoDB saver). The Runtime accepts `{"action":"adjudicate","claim_id"|"fnol"}` and `{"action":"resume","thread_id","approve"}`; resume requires a `senior_adjuster` caller and a thread paused at `human_review`.
 
 ### 3.3 Data model
 - DynamoDB `policies` (PK `policy_id`): holder, state, form, endorsements[], limits, deductible, start_date.
@@ -110,13 +111,13 @@ Checkpointer: AgentCore Memory (fallback: DynamoDB saver).
 ### 4.3 MCP servers
 | Server (Gateway target) | Type | Tools |
 |---|---|---|
-| `claims-system` | Lambda | `create_claim`, `get_claim`, `update_claim` (NEW/UNDER_REVIEW/CLOSED only), `record_decision` (adjudicator identity only), `issue_payment` |
+| `claims-system` | Lambda | `create_claim`, `get_claim`, `update_claim` (NEW/UNDER_REVIEW/CLOSED only), `record_decision` (adjudicator identity only), `record_approval` (senior_adjuster only, bound to claim and amount), `issue_payment` |
 | `policy-admin` | Lambda | `get_policy`, `list_endorsements` |
 | `fraud-signals` | Lambda | `claim_history`, `vendor_watchlist` |
 | `valuation` | OpenAPI (Lambda URL) | `estimate_repair`, `depreciate` |
 | `claims-docs` | local stdio (dev only) | `search_scenarios`, `read_adr` |
 
-Gateway: Cognito M2M inbound auth, semantic tool search on, Cedar policy engine attached (`ENFORCE`), a REQUEST interceptor that verifies the end user's token and injects `acting_user` (ADR 0003). Client: `langchain-mcp-adapters`. Tool schemas are generated from the Pydantic models in `mcp_servers/common/models.py` (`mcp_servers/tool_schemas.py`). Every write and every denial is appended to the audit table.
+Gateway: Cognito M2M inbound auth, semantic tool search on, Cedar policy engine attached (`ENFORCE`), a REQUEST interceptor that verifies the end user's token and injects `acting_user` (ADR 0003). Client: our own `GatewayClient` (`agents/shared/gateway.py`), plain JSON-RPC `tools/call` over httpx, because `langchain-mcp-adapters` was archived (ADR 0004). Tool schemas are generated from the Pydantic models in `mcp_servers/common/models.py` (`mcp_servers/tool_schemas.py`). Every write and every denial is appended to the audit table.
 
 ### 4.4 Authentication and authorization
 - **Users:** Cognito user pool with groups `claimant`, `adjuster`, `senior_adjuster`, `siu`. The Runtime uses a JWT inbound authorizer. The `sub` and `cognito:groups` claims flow into graph state and tool calls.
@@ -132,6 +133,7 @@ Policies live in `policies/cedar/*.cedar` with unit tests (`policies/tests/`).
 | P3 | `claim_history` and `vendor_watchlist` permitted only for the fraud-agent principal. |
 | P4 | `update_claim` status `PAID` forbidden except via `issue_payment`. |
 | P7 | `record_decision` (decision, payout, fraud score: the values `issue_payment` trusts) permitted only for the adjudicator service identity, never the orchestrator's LLM tool-loop identity. |
+| P8 | `record_approval` permitted only for the orchestrator with `acting_user.groups` containing `senior_adjuster`. The Lambda re-checks the group, that the claim is ESCALATED, that `approved_amount` equals the stored payout, and that the approver is not the claimant; it writes one review per claim. |
 | P5 | Default deny. |
 Each deny is logged as an audit event and a span attribute.
 

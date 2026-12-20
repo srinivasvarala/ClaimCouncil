@@ -2,10 +2,10 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Last updated: 2026-12-20 (end of session 5; Phase 3 deployed and verified)
+Last updated: 2026-12-20 (session 6; Phase 4 built and tested locally, NOT deployed)
 
 ## Current phase
-**Phase 3 (MCP tools, AgentCore Gateway, Cedar) complete: deployed 2026-12-20; `make smoke` passes 26/26 live checks (acceptance criterion 3); code-review fixes applied and redeployed. Next: Phase 4 (agents). Local: 147 tests, mypy, ruff, `make synth` clean.**
+**Phase 4 (agents) complete and deployed 2026-12-20.** Live: `make smoke` 34/34, `make demo` 5/5 scenarios with real models (results in `docs/results/demo.md`; escalations resumed by a senior adjuster in a separate request through AgentCore Memory). Local gate: `make test` (ruff + 338 tests) and `make synth` (cdk-nag) clean; mypy clean on `agents mcp_servers policies scripts` except one old error in `scripts/aurora_setup.py:81`. **Next: Phase 5 (guardrails and safety). Run `make destroy` when this work block ends.** Phase 4 code is uncommitted in the working tree. A code review found 3 important issues (review leak, stranded reviews, secrets in CloudFormation events); fixes are in ADR 0004 and were deployed the same day (Security, Agents, Gateway); smoke 34/34 and demo 5/5 pass after the redeploy. The review-leak and stranded-review fixes are covered by local tests only, not exercised live.
 
 ## Done
 - GitHub repo is public and named `ClaimCouncil` (display name ClaimCouncil; AWS stack/table names and the `project=claimcouncil` tag intentionally keep the lowercase name, because renaming them would force a destroy and redeploy).
@@ -42,16 +42,22 @@ Last updated: 2026-12-20 (end of session 5; Phase 3 deployed and verified)
 - **Phase 3 code (local, tested):** `mcp_servers/` (claims_system, policy_admin, fraud_signals, valuation behind a function URL, gateway_interceptor, shared `common/`; Pydantic `extra=forbid` I/O, fail closed, audit write on every allow/deny, `tool_schemas.py` generates the gateway tool schemas from the models); `policies/cedar/*.cedar` (P1, P2, P3 permit+restrict, P4, valuation permit; P5 is the engine's default deny) with `policies/render.py`, `policies/schema.py` (Cedar schema generated from the same models) and `policies/tests/test_cedar.py` (cedarpy allow/deny matrix, schema validation); `infra/stacks/gateway_stack.py` (5 Lambdas on arm64/py3.12 with a uv-built layer, function URL with AWS_IAM, policy engine, gateway with Cognito JWT + interceptor, 4 targets, 6 policies; 35 resources); `tests/mcp/` (moto) and `tests/test_gateway_stack.py`. 147 tests pass, mypy clean, `make synth` clean under cdk-nag.
 - `cdk diff` (read-only) against the live stacks: Security and Data only gain CloudFormation exports; KnowledgeBase unchanged; Gateway is all new. The diff showed a Budget replacement only because the shell had a placeholder `BUDGET_EMAIL`: **use the real address at deploy time**.
 
-## Next: Phase 4 (agents: LangGraph orchestrator, A2A fraud agent, Memory, HITL)
-- Read spec 3.1, 3.2, 4.2 and ADR 0003 first. Phase 3 is done: gateway, tools, Cedar and auth are deployed and verified (`make smoke`, 26/26; results and the code-review fixes in ADR 0003).
-- Orchestrator -> gateway contract: `Authorization: Bearer <M2M token, scope claimcouncil/gateway.invoke>` plus `X-User-Token: <user access token>`; never set `acting_user` (the interceptor injects it). Tool results arrive as MCP text content holding `{"ok": bool, "data"|"error"}` JSON: parse it and treat `ok:false` as a denial. Cedar denials are JSON-RPC errors ("Tool Execution Denied ...").
-- Phase 4 must add a tool + Cedar policy + test for recording a senior_adjuster approval (nothing writes `approval` on a claim; the smoke test inserts it directly).
-- Fill real model IDs in `config/models.yaml` (still `TBD-*`); needs Docker Desktop running for agent images.
-- **Three gateway identities:** orchestrator client = LLM tool loop (claims/policy/valuation tools, `issue_payment`); fraud client = fraud agent only (SIU tools); adjudicator client = deterministic adjudication code only, the sole caller of `record_decision` (P7). `update_claim` no longer writes decisions; `issue_payment` needs status APPROVED.
-- `make destroy` order: Gateway, KnowledgeBase, Data, Security (never exercised; do it in a throwaway moment). Run it when the work block ends.
-Later phases: 4 agents (LangGraph, A2A fraud, Memory, HITL; needs Docker Desktop running), 5 guardrails and safety, 6 observability and evals, 7 UI and polish.
+## Phase 4 (agents) work log, 2026-12-20, session 6
+Research and decisions are in `docs/adr/0004-agents-runtime-memory-identity.md` (read it first). Built and tested locally, not deployed:
+- **Orchestrator** (`agents/orchestrator/`): LangGraph graph intake → [coverage ∥ fraud ∥ valuation] → adjudicate → commit_decision → human_review (interrupt) → pay_or_close → comms; deterministic `rules.py` decides outcome and every amount; `commit.py` is the only module that touches the adjudicator identity; `service.py` + `app.py` are the Runtime entrypoint (adjudicate / resume).
+- **Fraud agent** (`agents/fraud/`): A2A server, deterministic score floor plus a bounded read-only LLM loop.
+- **Shared** (`agents/shared/`): schemas, `GatewayClient`, A2A client, M2M token provider, LLM seam with `FakeLLM`, spotlighting, KB search.
+- **`record_approval` tool + Cedar P8** (claims-system Lambda, `tool_schemas.py`, `policies/cedar/p8_record_approval.cedar`) with unit tests and live smoke cases.
+- **CDK**: `AgentsStack` (2 ARM64 Runtimes, Memory, 2 least-privilege roles, 3-day log groups); the three AgentCore Identity credential providers are in `SecurityStack` so no secret crosses a stack export. `make synth` clean under cdk-nag.
+- **Containers**: both ARM64 images build and answer locally (`/ping`, A2A card, unauthenticated call returns a bare error).
+- **Evals**: `evals/datasets/agents_seed.jsonl` (5 scenarios + 8 golden claims) run offline end to end in `evals/tests/test_agents_eval.py`. `scripts/demo.py` (`make demo`) runs the 5 scenarios live and writes `docs/results/demo.md`.
+- `make destroy` order: **Agents, Gateway, KnowledgeBase, Data, Security** (never exercised; do it in a throwaway moment). Run it when the work block ends.
 
-Other pending items: fill real model IDs in `config/models.yaml` (currently `TBD-*`; check Bedrock inference-profile IDs for Nova Lite, Claude Haiku, Claude Sonnet in us-east-1); implement `make verify-teardown`; **`make destroy` has never been run, test it in a throwaway moment before relying on it** (order: Gateway, KnowledgeBase, Data, Security; the Cohere agreement and CDKToolkit stay); add gitleaks to CI and pre-commit. Git: Phases 0-2 are committed and pushed; **all Phase 3 work (mcp_servers/, policies/, gateway stack, tests, docs) is uncommitted in the working tree**. Commit it at the start of the next session (run `uv run pytest -q` first; `tests/test_no_secrets.py` guards against ARNs and keys). `/security-review` failed because `origin/HEAD` is not set locally: run `git remote set-head origin -a` first.
+### Deploy notes (done)
+Deployed Security, Gateway and Agents; `BUDGET_EMAIL` was supplied at deploy time only. Live results and the problems found by deploying are at the end of ADR 0004. Models in use: Haiku 4.5 (workers) and Sonnet 4.6 (Adjudicator, judge): the 5.5 family is listed but not enabled for this account.
+Later phases: 5 guardrails and safety, 6 observability and evals, 7 UI and polish.
+
+Other pending items: implement `make verify-teardown`; **`make destroy` has never been run, test it in a throwaway moment before relying on it** (order: Gateway, KnowledgeBase, Data, Security; the Cohere agreement and CDKToolkit stay); add gitleaks to CI and pre-commit. Git: Phases 0-2 are committed and pushed; Phase 3 is committed (eda5367) but **not pushed**; **all Phase 4 work is uncommitted in the working tree** (commit it when the user asks; run `make test` first, `tests/test_no_secrets.py` guards against ARNs and keys). `/security-review` failed because `origin/HEAD` is not set locally: run `git remote set-head origin -a` first.
 
 ## Session handoff notes (read before touching AWS)
 - AWS profile `claimcouncil` (IAM Identity Center SSO, AdministratorAccess), region us-east-1. SSO sessions expire after hours: run `! aws sso login --profile claimcouncil` (the user types this), then `export AWS_PROFILE=claimcouncil AWS_REGION=us-east-1`. Never put the account ID, keys or the user's email in repo files (public repo; `tests/test_no_secrets.py` guards ARNs/keys).
@@ -60,17 +66,18 @@ Other pending items: fill real model IDs in `config/models.yaml` (currently `TBD
 - cdk-nag 3.x: packs register via `Validations.of(app).add_plugins(...)`; suppress with `cdk.Validations.of(x).acknowledge(cdk.Acknowledgment(id=..., reason=...))`. `make synth` errors with "no stacks" only if no stack is defined. `cdk bootstrap` must run outside the project dir.
 - macOS `sed -i` needs `sed -i ''`; prefer small Python edits. Ruff is strict (unsafe fixes OK: `uv run ruff check --fix --unsafe-fixes .`).
 - Do not deploy, seed, or call paid Bedrock without the user's go-ahead (CLAUDE.md). The user prefers: show synth/resource list and cost, then ask.
-- Test suite: `uv run pytest -q` (147 tests, all local, no AWS; `make smoke` is the live one; moto for DynamoDB, cedarpy for Cedar). `make synth` builds the Lambda layer with `uv` (needs network, no Docker); `rm -rf cdk.out` to force a rebuild.
+- Test suite: `uv run pytest -q` (343 tests, all local, no AWS; `make smoke` is the live one; moto for DynamoDB, cedarpy for Cedar). `make synth` builds the Lambda layer with `uv` (needs network, no Docker); `rm -rf cdk.out` to force a rebuild.
 - `cdk diff` is not purely local: it uploads the template to the bootstrap bucket and creates/deletes a CloudFormation change set. With a placeholder `BUDGET_EMAIL` it shows a spurious Budget replacement, and its output contains the deployed email, so never paste that output into repo files. Docs of record: `docs/intent.md`, `docs/spec.md`, ADRs in `docs/adr/`, results in `docs/results/`.
 
 ## Blockers
-- Docker daemon not running (Docker Desktop installed but stopped). Needed for agent image builds (Phase 4), not for Phase 1 stacks.
+- None for local work. Docker Desktop must be running for `cdk deploy` of the Agents stack (it builds two ARM64 images).
 - Node v25.8 is not a jsii-supported version (warning silenced in Makefile/cdk.json). Switch to Node 24 LTS if odd CDK errors appear.
 
 ## Live AWS resources
+- `ClaimCouncil-Agents` stack (us-east-1, deployed 2026-12-20): AgentCore Runtimes `claimcouncil_orchestrator` (HTTP) and `claimcouncil_fraud` (A2A), AgentCore Memory `claimcouncil_memory`, 2 IAM roles, 2 log-retention custom resources (3-day logs), 2 ARM64 images in the CDK bootstrap ECR repo. ARNs and ids are in the stack outputs. No hourly charges. The Security stack creates 3 AgentCore Identity credential providers (`*-m2m`) through a custom-resource Lambda that reads the secrets from Cognito itself, so they never appear in CloudFormation properties or events (secrets exposed before 2026-12-20's fix stay in old events until `make destroy`). The Gateway stack now has 8 policies including P8 and the `record_approval` tool. Local images `claimcouncil-*:local` exist on the dev machine only.
 - `ClaimCouncil-Gateway` stack (us-east-1, deployed 2026-12-20): AgentCore Gateway `claimcouncil-gateway` (id and URL in the stack outputs), policy engine `claimcouncil_engine` with 6 policies, 4 targets, 5 Lambdas (arm64, 3-day logs), 1 Lambda layer, 1 IAM-auth function URL. No hourly charges (per-request only). The Data/Security stacks were also updated (new exports only; Budget unchanged, email taken from the deployed stack, not stored).
 - `ClaimCouncil-KnowledgeBase` stack (us-east-1): Bedrock KB `claimcouncil-policy-kb`, data source `policy-docs-clauses`, service role. Vector rows live in the Aurora table and disappear with the cluster. Also: Cohere Rerank 3.5 Marketplace agreement on the account (usage-based; no charge unless used; not removed by `make destroy`).
-- `ClaimCouncil-Data` stack (us-east-1): 2 S3 buckets, 5 DynamoDB tables, VPC (2 isolated subnets, no NAT), Aurora PG 16.13 Serverless v2 (min 0 / max 2 ACU, auto-pause 5 min, Data API), DB secret. Idle cost: storage plus about $0.40/month for the secret. **Run `make destroy` when a work block ends.** KB table `bedrock_integration.bedrock_kb` (vector(1024), HNSW, GIN full-text 'english', GIN metadata) exists; pgvector 0.8.1.
+- `ClaimCouncil-Data` stack (us-east-1): 2 S3 buckets, 5 DynamoDB tables, VPC (2 isolated subnets, no NAT), Aurora PG 16.13 Serverless v2 (min 0 / max 2 ACU, auto-pause 5 min, Data API), DB secret. Idle cost: storage plus about $0.40/month for the secret. **Run `make destroy` when a work block ends** (destroy order: Agents, Gateway, KnowledgeBase, Data, Security). KB table `bedrock_integration.bedrock_kb` (vector(1024), HNSW, GIN full-text 'english', GIN metadata) exists; pgvector 0.8.1.
 - `ClaimCouncil-Security` stack (us-east-1): KMS key + alias, Cognito user pool (4 groups, resource server, UI client + 3 M2M clients: orchestrator, fraud, adjudicator; hosted domain), $20 monthly budget. Remove with `make destroy`. NOTE: redeploys need `BUDGET_EMAIL` set or the budget is dropped.
 - `CDKToolkit` CloudFormation stack (us-east-1): CDK bootstrap S3 bucket, ECR repo, IAM roles. Created 2026-12-19. Negligible cost. NOT removed by `make destroy`; delete manually only when retiring the whole project.
 
@@ -90,5 +97,6 @@ Other pending items: fill real model IDs in `config/models.yaml` (currently `TBD
   - **Bedrock KB retrieval does NOT retry on its own** (verified): first Retrieve on a paused cluster fails after ~4 s with a ValidationException mentioning the resume; a retry ~10 s later succeeded. Handled by `agents/shared/retriever.py`.
 
 ## Open questions
+0. Request access to the Claude 5.5 models for this account (currently AccessDenied); then set them in `config/models.yaml` and redeploy Agents.
 1. **Automated Reasoning guardrails:** availability and cost in us-east-1.
 2. **Bedrock KB behavior on a paused Aurora cluster** (Phase 2 test). Fallbacks: warm-up call before KB operations, or min 0.5 ACU during short sessions.

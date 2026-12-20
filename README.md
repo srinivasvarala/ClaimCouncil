@@ -9,7 +9,7 @@ A council of cooperating AI agents adjudicates homeowners insurance claims on Am
 ## Status
 Phases 0-2 done: project docs, CDK foundation (Cognito, KMS, DynamoDB, Aurora), synthetic data, and hybrid RAG on a Bedrock Knowledge Base.
 Hybrid retrieval more than doubles ranking quality over semantic-only search (MRR 0.875 vs 0.397; see [retrieval results](docs/results/retrieval.md)).
-Done: hybrid RAG (Phase 2) and MCP tools behind AgentCore Gateway with Cedar policy and verified end-user identity (Phase 3). Next: agents (Phase 4).
+Done: hybrid RAG (Phase 2) and MCP tools behind AgentCore Gateway with Cedar policy and verified end-user identity (Phase 3). Phase 4 (agents) is done and was deployed and verified live: a LangGraph orchestrator and an A2A Fraud agent on AgentCore Runtime, checkpoints in AgentCore Memory, and human approval by a senior adjuster. `make smoke` passes 34/34 and all five demo scenarios pass with real models ([results](docs/results/demo.md)); 338 offline tests and 13 eval cases back it. Next: guardrails (Phase 5).
 
 ## Read more
 - [Project intent](docs/intent.md): problem, scenarios, success criteria

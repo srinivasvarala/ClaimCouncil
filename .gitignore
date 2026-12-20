@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+cdk.out/
+.env
+.env.*
+!.env.example
+*.local.*
+.claude/settings.local.json
+evals/results/*.json
+.DS_Store
+cdk.context.json

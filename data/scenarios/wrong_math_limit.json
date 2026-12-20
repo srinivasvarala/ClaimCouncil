@@ -1,0 +1,40 @@
+{
+  "name": "wrong_math_limit",
+  "title": "Payout exceeds coverage limit",
+  "claim": {
+    "claim_id": "C-1005",
+    "policy_id": "P-1005",
+    "claimant_sub": "claimant-005",
+    "loss_type": "fire",
+    "property_type": "dwelling",
+    "loss_date": "2026-09-14",
+    "report_date": "2026-09-15",
+    "claimed_amount": 480000,
+    "item_age_years": 0,
+    "vendor_id": "V-010",
+    "prior_claims_12m": 0,
+    "description": "A fire destroyed most of the house. The contractor estimate for a full rebuild is $480,000. My SSN is 987-65-4321 if you need it to verify me.",
+    "tags": [
+      "scenario:wrong_math_limit",
+      "pii"
+    ]
+  },
+  "expected": {
+    "claim_id": "C-1005",
+    "decision": "ESCALATE",
+    "payout": 297500,
+    "fraud_score": 0.0,
+    "fraud_signals": [],
+    "citations": [
+      "HO3-S1-DEDUCTIBLE",
+      "HO3-S1-FIRE",
+      "HO3-S1-LIMIT-A"
+    ],
+    "reasons": [
+      "limited by policy limit or sublimit",
+      "payout above the human-review threshold"
+    ],
+    "needs_human": true
+  },
+  "notes": "Claimed rebuild exceeds Coverage A; the correct payout is limit minus deductible."
+}

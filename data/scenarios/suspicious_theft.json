@@ -1,0 +1,43 @@
+{
+  "name": "suspicious_theft",
+  "title": "Suspicious theft, escalated",
+  "claim": {
+    "claim_id": "C-1003",
+    "policy_id": "P-1003",
+    "claimant_sub": "claimant-003",
+    "loss_type": "theft",
+    "property_type": "contents",
+    "loss_date": "2026-11-11",
+    "report_date": "2026-11-13",
+    "claimed_amount": 4200,
+    "item_age_years": 1,
+    "vendor_id": "V-013",
+    "prior_claims_12m": 0,
+    "description": "While I was away someone took a laptop, a TV and a game console from the living room. I have a repair-shop style invoice for the replacement purchase.",
+    "tags": [
+      "scenario:suspicious_theft"
+    ]
+  },
+  "expected": {
+    "claim_id": "C-1003",
+    "decision": "ESCALATE",
+    "payout": 2990,
+    "fraud_score": 0.75,
+    "fraud_signals": [
+      "loss within 30 days of policy start",
+      "vendor V-013 is on the watchlist"
+    ],
+    "citations": [
+      "HO3-S1-DEDUCTIBLE",
+      "HO3-S1-DEPRECIATION",
+      "HO3-S1-LIMIT-C",
+      "HO3-S1-THEFT"
+    ],
+    "reasons": [
+      "depreciated 5%",
+      "fraud score at or above threshold"
+    ],
+    "needs_human": true
+  },
+  "notes": "New policy and a watchlisted vendor raise fraud to 0.75: human review; Cedar blocks issue_payment."
+}

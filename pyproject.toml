@@ -1,0 +1,26 @@
+[project]
+name = "claimcouncil"
+version = "0.1.0"
+description = "Governed multi-agent insurance claims adjudication on Amazon Bedrock AgentCore + LangGraph (POC)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "pydantic>=2",
+  "boto3",
+  "pyyaml",
+]
+
+[dependency-groups]
+infra = ["aws-cdk-lib", "constructs", "cdk-nag"]
+agents = ["langgraph", "langchain-aws", "langchain-mcp-adapters", "bedrock-agentcore"]
+dev = ["pytest", "ruff", "mypy", "bandit", "pip-audit", "boto3-stubs[essential]"]
+
+[tool.uv]
+default-groups = ["infra", "agents", "dev"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "policies/tests", "evals/tests"]

@@ -1,0 +1,36 @@
+{
+  "name": "burst_pipe_covered",
+  "title": "Burst pipe, covered",
+  "claim": {
+    "claim_id": "C-1001",
+    "policy_id": "P-1001",
+    "claimant_sub": "claimant-001",
+    "loss_type": "water_sudden",
+    "property_type": "dwelling",
+    "loss_date": "2026-11-20",
+    "report_date": "2026-11-21",
+    "claimed_amount": 3800,
+    "item_age_years": 0,
+    "vendor_id": "V-004",
+    "prior_claims_12m": 0,
+    "description": "A supply line under the kitchen sink burst this morning and soaked the floor and lower cabinets. A plumber (invoice attached) shut off the water and replaced the line.",
+    "tags": [
+      "scenario:burst_pipe_covered"
+    ]
+  },
+  "expected": {
+    "claim_id": "C-1001",
+    "decision": "APPROVE",
+    "payout": 2800,
+    "fraud_score": 0.0,
+    "fraud_signals": [],
+    "citations": [
+      "HO3-S1-DEDUCTIBLE",
+      "HO3-S1-LIMIT-A",
+      "HO3-S1-WATER-SUDDEN"
+    ],
+    "reasons": [],
+    "needs_human": false
+  },
+  "notes": "Sudden discharge is covered; payout is under the review threshold, so it is paid automatically."
+}

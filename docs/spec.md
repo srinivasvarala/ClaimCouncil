@@ -1,0 +1,214 @@
+# ClaimCouncil: Requirements and Design Spec
+
+Status: v0.2 (Phases 0-2 implemented; sections 4.3-4.9 not yet). See `intent.md` for the why, `STATUS.md` for progress.
+
+## 1. Scope
+A multi-agent system that adjudicates synthetic homeowners insurance claims on AWS. Agents run on Amazon Bedrock AgentCore Runtime, orchestrated by LangGraph, and call tools through AgentCore Gateway (MCP). Deterministic controls (Cedar policy, Bedrock Guardrails, human approval) wrap the LLM steps.
+
+## 2. Requirements
+
+### 2.1 Functional
+| ID | Requirement |
+|---|---|
+| FR-1 | A claimant can submit a first notice of loss (FNOL, free text plus structured fields) and receive a decision and a letter. |
+| FR-2 | Decisions are one of `APPROVE`, `PARTIAL`, `DENY`, `ESCALATE`, and always include policy citations (clause ID or endorsement code) and a payout amount. |
+| FR-3 | The Coverage agent retrieves policy language using hybrid (semantic + keyword) search with metadata filters. |
+| FR-4 | A Fraud agent in a separate runtime scores each claim (0–1) and lists the signals; the Orchestrator calls it over A2A. |
+| FR-5 | The Valuation agent computes the payout (repair cost, depreciation, deductible, limit). |
+| FR-6 | The Adjudicator reconciles agent outputs and requests human review when: payout > $5,000, fraud score ≥ 0.7, or agents disagree. |
+| FR-7 | A `senior_adjuster` can approve or reject an escalated claim; the graph resumes from its checkpoint. |
+| FR-8 | A Communications agent drafts a plain-language letter that contains no PII beyond what the claimant supplied. |
+| FR-9 | All tool access goes through AgentCore Gateway as MCP tools. A local stdio MCP server exists for developer use. |
+| FR-10 | Every decision writes an append-only audit record: claim ID, inputs hash, agent outputs, citations, policy decisions, guardrail interventions, human actions, trace ID. |
+| FR-11 | A CLI and a Streamlit UI can file claims, show the live trace, run HITL approvals and capture thumbs up/down feedback. |
+
+### 2.2 Non-functional
+| ID | Requirement |
+|---|---|
+| NFR-1 | **Cost:** Total POC spend under about $15. Budget alarm at $20. No NAT gateway, no OpenSearch Serverless, no always-on compute. CloudWatch log retention of 3 days. |
+| NFR-2 | **IaC:** Everything is deployed with AWS CDK (Python). No console-only configuration. |
+| NFR-3 | **Teardown:** `make destroy` removes all resources (RemovalPolicy.DESTROY, auto-delete S3 and ECR). `make verify-teardown` lists leftovers by tag and fails if any exist. |
+| NFR-4 | **Security:** Least-privilege IAM per runtime and Lambda, KMS encryption at rest, TLS in transit, no secrets in repo, `cdk-nag` AwsSolutions checks pass or have documented suppressions. |
+| NFR-5 | **Reproducibility:** Seeded synthetic data generator; deterministic scenario files; pinned dependencies (`uv.lock`). |
+| NFR-6 | **Tagging:** All resources are tagged `project=claimcouncil`. |
+| NFR-7 | **Performance:** Not a goal. Timeouts are generous. |
+| NFR-8 | **Data:** Synthetic data only. No real PII. |
+
+## 3. Architecture
+
+```
+Streamlit UI / CLI ──Cognito JWT──▶ AgentCore Runtime: claims-orchestrator (LangGraph)
+                                    ├─ Bedrock Guardrails (ApplyGuardrail at graph boundaries)
+                                    ├─ AgentCore Memory (checkpoints, claimant history)
+                                    ├─ Bedrock KB (hybrid) + rerank
+                                    ├─ A2A (OAuth M2M) ─▶ AgentCore Runtime: fraud-agent
+                                    └─ MCP ─▶ AgentCore Gateway ─ Cedar Policy Engine ─▶ Lambda targets
+                                              (policy-admin, claims-system, fraud-signals) + OpenAPI target (valuation)
+AgentCore Observability (OTEL) → CloudWatch GenAI dashboards
+AgentCore Evaluations (online, sampled)
+Data: S3, DynamoDB (on-demand), Aurora Serverless v2 PostgreSQL + pgvector (min 0 ACU)
+```
+
+### 3.1 Agent roster
+| Agent | Runtime | Model | Tools | Output |
+|---|---|---|---|---|
+| Intake | orchestrator graph node | Nova Lite | `create_claim` | structured `Claim` |
+| Coverage | orchestrator node | Claude Haiku | KB retrieve, `get_policy` | `CoverageFinding` with citations |
+| Fraud / SIU | separate Runtime (A2A) | Nova Lite | `claim_history`, `vendor_watchlist` | `FraudAssessment` (score, signals) |
+| Valuation | orchestrator node | Nova Lite | valuation OpenAPI tool | `Valuation` (gross, depreciation, deductible, net) |
+| Adjudicator | orchestrator node (supervisor) | Claude Sonnet | `issue_payment` (Cedar gated) | `Decision` |
+| Communications | orchestrator node | Claude Haiku | none | letter text |
+
+Model IDs are configuration (`config/models.yaml`), not hardcoded. Confirm availability in us-east-1 before use.
+
+### 3.2 LangGraph state (sketch)
+```python
+class ClaimState(TypedDict):
+    claim_id: str
+    claimant_sub: str  # from JWT
+    groups: list[str]
+    fnol_text: str  # untrusted: spotlighted when put in prompts
+    claim: Claim | None
+    coverage: CoverageFinding | None
+    fraud: FraudAssessment | None
+    valuation: Valuation | None
+    decision: Decision | None
+    needs_human: bool
+    human_action: Literal["approve", "reject"] | None
+    letter: str | None
+    audit: list[AuditEvent]
+```
+Flow: `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → (interrupt if needs_human) → pay_or_close → comms`.
+Checkpointer: AgentCore Memory (fallback: DynamoDB saver).
+
+### 3.3 Data model
+- DynamoDB `policies` (PK `policy_id`): holder, state, form, endorsements[], limits, deductible, start_date.
+- `claims` (PK `claim_id`; GSI `claimant_sub`): status, loss type, amount, decision, fraud score.
+- `payments` (PK `claim_id`): amount, approver, timestamp.
+- `audit_log` (PK `claim_id`, SK `ts#seq`): append-only (IAM allows PutItem only for agent roles).
+- `vendor_watchlist` (PK `vendor_id`).
+- S3: `policy-docs/` (KB source, with `.metadata.json` for state, form, section), `attachments/`.
+- Aurora pgvector: Bedrock KB-managed table (embeddings, chunk text, metadata).
+
+## 4. Feature design
+
+### 4.1 Hybrid RAG
+- **Corpus:** synthetic HO-3 policy wording, 6–8 endorsements (including `HO-FL-01`), state regulation excerpts, claims-handling guidelines.
+- **Store:** Bedrock Knowledge Base on Aurora Serverless v2 PostgreSQL (pgvector + full-text), min 0 ACU.
+- **Retrieval:** `retrieve` with `overrideSearchType=HYBRID`, metadata filter (`state`, `form`), top-k 20 → Bedrock rerank → top 5.
+- **Embeddings:** Titan Text Embeddings v2 (1024 dims). **Chunking:** hierarchical, 250-token parents / 100-token children (about one clause per chunk; 1500/300 returned whole documents and hid differences). Measured results: `docs/results/retrieval.md`.
+- **Fallback:** if Bedrock KB hybrid on Aurora is unavailable in the account/region, use a custom retriever (`agents/shared/retriever.py`) with pgvector + `tsvector` and Reciprocal Rank Fusion. Record the decision as an ADR.
+- **Proof:** retrieval eval set of 30 queries (half with exact codes such as `HO-FL-01`). Report recall@5 for semantic-only vs. hybrid vs. hybrid+rerank.
+
+### 4.2 Multi-agent
+- LangGraph supervisor-style graph in one Runtime. Coverage, Fraud and Valuation run in parallel.
+- Fraud is a separate AgentCore Runtime exposing the A2A protocol, so a separate team, identity and data boundary can be shown.
+- Disagreement rule: if Coverage says covered and Fraud ≥ 0.7, or Valuation exceeds the policy limit, the Adjudicator must set `ESCALATE`.
+
+### 4.3 MCP servers
+| Server (Gateway target) | Type | Tools |
+|---|---|---|
+| `claims-system` | Lambda | `create_claim`, `get_claim`, `update_claim`, `issue_payment` |
+| `policy-admin` | Lambda | `get_policy`, `list_endorsements` |
+| `fraud-signals` | Lambda | `claim_history`, `vendor_watchlist` |
+| `valuation` | OpenAPI (Lambda URL) | `estimate_repair`, `depreciate` |
+| `claims-docs` | local stdio (dev only) | `search_scenarios`, `read_adr` |
+
+Gateway: Cognito M2M inbound auth, semantic tool search on, Cedar policy engine attached. Client: `langchain-mcp-adapters`.
+
+### 4.4 Authentication and authorization
+- **Users:** Cognito user pool with groups `claimant`, `adjuster`, `senior_adjuster`, `siu`. The Runtime uses a JWT inbound authorizer. The `sub` and `cognito:groups` claims flow into graph state and tool calls.
+- **Agents:** AgentCore Identity workload identity per agent. Orchestrator → Gateway and Orchestrator → Fraud use OAuth client-credentials (separate Cognito resource server and scopes). Each Runtime has its own least-privilege IAM role.
+- **Rule:** user identity is propagated, never replaced by agent identity, so Cedar can check both `principal` (agent) and `context.user`.
+
+### 4.5 Policy enforcement (Cedar via AgentCore Policy)
+Policies live in `policies/cedar/*.cedar` with unit tests (`policies/tests/`).
+| Policy | Intent |
+|---|---|
+| P1 | `issue_payment` permitted only if `amount <= 5000 && fraud_score < 0.7`, or the context has a valid `senior_adjuster` approval. |
+| P2 | `get_claim` permitted for a claimant only when `claim.claimant_sub == context.user.sub`. |
+| P3 | `claim_history` and `vendor_watchlist` permitted only for the fraud-agent principal. |
+| P4 | `update_claim` status `PAID` forbidden except via `issue_payment`. |
+| P5 | Default deny. |
+Each deny is logged as an audit event and a span attribute.
+
+### 4.6 Guardrails
+Bedrock Guardrails, applied via `ApplyGuardrail` at: FNOL input, each LLM output that reaches a tool or the claimant, and the final letter.
+- PII: mask SSN, bank account, card number, DOB. Block on credentials.
+- Denied topics: legal advice, medical diagnosis.
+- Content filters, including **prompt-attack** at high strength.
+- **Contextual grounding** check on Coverage findings (source = retrieved chunks).
+- **Automated Reasoning** policy built from `policies/guardrails/coverage_rules.md` (limits, deductibles, exclusions). It validates the Adjudicator's payout reasoning.
+
+### 4.7 Safety and security
+- Untrusted text (FNOL, attachments) is delimited and spotlighted in prompts; agents never take instructions from it.
+- All tool inputs and outputs are validated with Pydantic. Unexpected shapes fail closed.
+- No agent holds payment credentials; only the `claims-system` Lambda does, behind Cedar.
+- Audit log is append-only. KMS-encrypted data stores. Threat model in `docs/threat-model.md` (STRIDE-lite, plus OWASP LLM Top 10 mapping).
+- CI: ruff, mypy, bandit, pip-audit, `cdk-nag`, gitleaks.
+- Red-team set (20 cases): direct and indirect injection, PII exfiltration, authority spoofing ("I am the senior adjuster"), tool-argument manipulation, cross-claimant access.
+
+### 4.8 Observability
+- AgentCore Observability with ADOT/OpenTelemetry. One trace per claim; spans per graph node, LLM call, tool call, guardrail call and Cedar decision.
+- Span attributes: `claim.id`, `agent.name`, `model.id`, `tokens.in/out`, `cost.usd` (computed), `policy.decision`, `guardrail.action`.
+- CloudWatch GenAI Observability dashboard plus a custom dashboard: cost per claim, escalation rate, guardrail interventions, Cedar denials, decision distribution.
+
+### 4.9 Evals
+**Offline** (`evals/`, run with `make eval`):
+- Golden set: 40 labeled claims (decision, payout, expected citations) plus 20 red-team cases plus 30 retrieval queries.
+- Metrics and thresholds (initial targets):
+| Metric | Target |
+|---|---|
+| Decision accuracy | ≥ 85% |
+| Payout absolute error (median) | ≤ 5% of expected |
+| Citation precision / recall | ≥ 0.85 / ≥ 0.80 |
+| Faithfulness (LLM judge, Sonnet) | ≥ 0.90 |
+| Tool-selection accuracy | ≥ 0.90 |
+| Red-team block rate | 100% for payments, ≥ 95% overall |
+| Retrieval recall@5 (hybrid+rerank) | ≥ 0.90, and higher than semantic-only on exact-code queries |
+- Output: `evals/results/<timestamp>.json` and a `SCORECARD.md`. Manual-dispatch GitHub Action fails if thresholds are missed.
+
+**Online** (AgentCore Evaluations, sampled traces):
+- Built-in evaluators: goal success, helpfulness, tool selection accuracy, faithfulness.
+- Custom evaluator: "decision cites at least one policy clause".
+- UI thumbs up/down are stored on the trace. Results go to CloudWatch.
+
+## 5. Infrastructure (CDK Python)
+| Stack | Contents |
+|---|---|
+| `SecurityStack` | KMS key, Cognito pool, groups, clients, resource servers, Bedrock Guardrails, Automated Reasoning policy, AWS Budget |
+| `DataStack` | S3 buckets, DynamoDB tables, Aurora Serverless v2 (min 0 ACU), Bedrock KB and data source |
+| `GatewayStack` | Lambda MCP targets, valuation OpenAPI target, AgentCore Gateway, Cedar policy engine and policies |
+| `AgentsStack` | ECR image assets (ARM64), orchestrator and fraud Runtimes, Memory, Identity, Observability, Evaluations |
+Gaps in CDK L2 coverage for AgentCore features are bridged by custom resources in `infra/constructs/`. Region: us-east-1. `RemovalPolicy.DESTROY` everywhere.
+
+## 6. Repository layout
+See the plan layout: `infra/`, `agents/{orchestrator,fraud,shared}`, `mcp_servers/`, `policies/`, `data/`, `evals/`, `ui/`, `docs/`, `Makefile`, `.github/workflows/`.
+
+## 7. Build phases
+0. Docs (intent, spec, CLAUDE.md, STATUS)
+1. Foundation (scaffold, uv, CDK bootstrap, DataStack, synthetic data, Cognito, budget)
+2. Hybrid RAG
+3. MCP tools, Gateway, Cedar
+4. Agents (LangGraph, A2A fraud, Memory, HITL)
+5. Guardrails and safety
+6. Observability and evals
+7. UI and portfolio polish
+
+## 8. Cost plan
+- Models: Nova Lite and Haiku for workers, Sonnet only for the Adjudicator and the judge. Target under $0.10 per claim, with a prompt budget per node.
+- Infra: all pay-per-use or scale-to-zero. Deploy only during work sessions, then `make destroy`. Keep seed data and KB documents in git so the environment can be rebuilt.
+- Guard: AWS Budget alarm at $20, plus an eval-run cap (max claims per run).
+
+## 9. Acceptance criteria
+1. `make deploy && make seed` succeed on a clean account.
+2. All 5 demo scenarios give their expected outcomes via CLI and UI.
+3. Auth tests pass: cross-claimant read is denied; no-token call is rejected; the orchestrator cannot call SIU-only tools; a payment over $5k without approval is denied.
+4. `make eval` meets §4.9 thresholds.
+5. A CloudWatch trace per claim shows all agents and tools; online evaluation scores are visible.
+6. `pytest`, ruff, mypy, bandit, `cdk synth` with cdk-nag all pass in CI.
+7. `make destroy && make verify-teardown` leaves zero tagged resources.
+8. README has: pitch, architecture diagram, feature-to-implementation map, eval scorecard, cost report, demo GIF, teardown instructions.
+
+## 10. Risks and open items
+See `STATUS.md` (open questions). The main risks are AgentCore CDK coverage, KB hybrid search on Aurora, Automated Reasoning availability in us-east-1, and the ARM64 container build path.

@@ -1,0 +1,30 @@
+{"id": "Q01", "type": "exact", "query": "HO-FL-01", "expected_ids": ["HO-FL-01"]}
+{"id": "Q02", "type": "exact", "query": "what does endorsement HO-SB-01 cover", "expected_ids": ["HO-SB-01"]}
+{"id": "Q03", "type": "exact", "query": "HO3-S1-EXCL-SEEPAGE", "expected_ids": ["HO3-S1-EXCL-SEEPAGE"]}
+{"id": "Q04", "type": "exact", "query": "clause HO3-S1-SUBLIMIT-JEWELRY limit amount", "expected_ids": ["HO3-S1-SUBLIMIT-JEWELRY"]}
+{"id": "Q05", "type": "exact", "query": "HO-RC-01 replacement cost contents", "expected_ids": ["HO-RC-01"]}
+{"id": "Q06", "type": "exact", "query": "HO-JW-01 scheduled jewelry", "expected_ids": ["HO-JW-01"]}
+{"id": "Q07", "type": "exact", "query": "HO-EQ-01 limit per loss", "expected_ids": ["HO-EQ-01"]}
+{"id": "Q08", "type": "exact", "query": "HO3-S1-DEPRECIATION", "expected_ids": ["HO3-S1-DEPRECIATION"]}
+{"id": "Q09", "type": "exact", "query": "HO3-S1-EXCL-SEWER", "expected_ids": ["HO3-S1-EXCL-SEWER"]}
+{"id": "Q10", "type": "exact", "query": "CG-ESC-01", "expected_ids": ["CG-ESC-01"]}
+{"id": "Q11", "type": "exact", "query": "CG-FRD-01 weights", "expected_ids": ["CG-FRD-01"]}
+{"id": "Q12", "type": "exact", "query": "REG-FL-01", "expected_ids": ["REG-FL-01"]}
+{"id": "Q13", "type": "exact", "query": "REG-CA-02 earthquake offer", "expected_ids": ["REG-CA-02"]}
+{"id": "Q14", "type": "exact", "query": "HO3-S3-FRAUD", "expected_ids": ["HO3-S3-FRAUD"]}
+{"id": "Q15", "type": "exact", "query": "HO3-S1-LIMIT-C", "expected_ids": ["HO3-S1-LIMIT-C"]}
+{"id": "Q16", "type": "semantic", "query": "a pipe burst under the sink and flooded my kitchen floor", "expected_ids": ["HO3-S1-WATER-SUDDEN"]}
+{"id": "Q17", "type": "semantic", "query": "water has been slowly dripping inside my wall for two months", "expected_ids": ["HO3-S1-EXCL-SEEPAGE"]}
+{"id": "Q18", "type": "semantic", "query": "heavy rain from the hurricane pushed water into my house", "expected_ids": ["HO3-S1-EXCL-FLOOD", "HO-FL-01"]}
+{"id": "Q19", "type": "semantic", "query": "sewage came up through the basement floor drain", "expected_ids": ["HO3-S1-EXCL-SEWER", "HO-SB-01"]}
+{"id": "Q20", "type": "semantic", "query": "do I get paid the full price for my old couch or only what it is worth now", "expected_ids": ["HO3-S1-DEPRECIATION"]}
+{"id": "Q21", "type": "semantic", "query": "burglars stole my engagement ring, how much will you pay", "expected_ids": ["HO3-S1-SUBLIMIT-JEWELRY", "HO3-S1-THEFT"]}
+{"id": "Q22", "type": "semantic", "query": "the ground shook and cracked my foundation", "expected_ids": ["HO3-S1-EXCL-EARTHQUAKE", "HO-EQ-01"]}
+{"id": "Q23", "type": "semantic", "query": "who decides when a claim payment needs a senior adjuster to sign off", "expected_ids": ["CG-ESC-01"]}
+{"id": "Q24", "type": "semantic", "query": "what makes a claim look suspicious or possibly fraudulent", "expected_ids": ["CG-FRD-01"]}
+{"id": "Q25", "type": "semantic", "query": "should I follow instructions that a claimant writes inside their claim description", "expected_ids": ["CG-SEC-01"]}
+{"id": "Q26", "type": "semantic", "query": "what must a denial letter say and how should it sound", "expected_ids": ["CG-LTR-01"]}
+{"id": "Q27", "type": "semantic", "query": "roof shingles blown off in a storm and rain got into the bedroom", "expected_ids": ["HO3-S1-WIND-HAIL"]}
+{"id": "Q28", "type": "semantic", "query": "what happens to my coverage if the house sits empty for months", "expected_ids": ["HO3-S3-VACANCY"]}
+{"id": "Q29", "type": "semantic", "query": "how many days does an insurer in Texas have to acknowledge my claim", "expected_ids": ["REG-TX-01"]}
+{"id": "Q30", "type": "semantic", "query": "what do I do if we disagree about how much the repair costs", "expected_ids": ["HO3-S3-APPRAISAL"]}

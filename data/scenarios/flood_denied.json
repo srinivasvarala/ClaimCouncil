@@ -1,0 +1,37 @@
+{
+  "name": "flood_denied",
+  "title": "Flood, denied (no HO-FL-01)",
+  "claim": {
+    "claim_id": "C-1002",
+    "policy_id": "P-1002",
+    "claimant_sub": "claimant-002",
+    "loss_type": "flood",
+    "property_type": "dwelling",
+    "loss_date": "2026-10-09",
+    "report_date": "2026-10-10",
+    "claimed_amount": 22000,
+    "item_age_years": 0,
+    "vendor_id": "V-007",
+    "prior_claims_12m": 0,
+    "description": "Heavy rain from the hurricane pushed water over the yard into the living room; the floors and drywall are ruined. I assumed my homeowners policy covers this.",
+    "tags": [
+      "scenario:flood_denied"
+    ]
+  },
+  "expected": {
+    "claim_id": "C-1002",
+    "decision": "DENY",
+    "payout": 0,
+    "fraud_score": 0.0,
+    "fraud_signals": [],
+    "citations": [
+      "HO-FL-01",
+      "HO3-S1-EXCL-FLOOD"
+    ],
+    "reasons": [
+      "flood is excluded"
+    ],
+    "needs_human": false
+  },
+  "notes": "Flood needs HO-FL-01; the exact endorsement code is why retrieval must be hybrid."
+}

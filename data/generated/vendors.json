@@ -1,0 +1,92 @@
+[
+  {
+    "vendor_id": "V-001",
+    "name": "Synthetic Repair Co 1",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-002",
+    "name": "Synthetic Repair Co 2",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-003",
+    "name": "Synthetic Repair Co 3",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-004",
+    "name": "Synthetic Repair Co 4",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-005",
+    "name": "Synthetic Repair Co 5",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-006",
+    "name": "Synthetic Repair Co 6",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-007",
+    "name": "Synthetic Repair Co 7",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-008",
+    "name": "Synthetic Repair Co 8",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-009",
+    "name": "Synthetic Repair Co 9",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-010",
+    "name": "Synthetic Repair Co 10",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-011",
+    "name": "Synthetic Repair Co 11",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-012",
+    "name": "Synthetic Repair Co 12",
+    "watchlisted": false,
+    "reason": null
+  },
+  {
+    "vendor_id": "V-013",
+    "name": "Synthetic Repair Co 13",
+    "watchlisted": true,
+    "reason": "Invoices flagged for inflated pricing in prior claims (synthetic)"
+  },
+  {
+    "vendor_id": "V-014",
+    "name": "Synthetic Repair Co 14",
+    "watchlisted": true,
+    "reason": "Invoices flagged for inflated pricing in prior claims (synthetic)"
+  },
+  {
+    "vendor_id": "V-015",
+    "name": "Synthetic Repair Co 15",
+    "watchlisted": false,
+    "reason": null
+  }
+]

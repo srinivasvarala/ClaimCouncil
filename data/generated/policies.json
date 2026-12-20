@@ -1,0 +1,332 @@
+[
+  {
+    "policy_id": "P-1001",
+    "holder_name": "Blake Alder",
+    "claimant_sub": "claimant-001",
+    "state": "TX",
+    "form": "HO-3",
+    "coverage_a_dwelling": 300000,
+    "coverage_c_contents": 150000,
+    "deductible": 1000,
+    "start_date": "2022-03-14",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1002",
+    "holder_name": "Emery Dunmore",
+    "claimant_sub": "claimant-002",
+    "state": "FL",
+    "form": "HO-3",
+    "coverage_a_dwelling": 350000,
+    "coverage_c_contents": 175000,
+    "deductible": 2500,
+    "start_date": "2021-06-01",
+    "endorsements": [
+      "HO-RC-01"
+    ]
+  },
+  {
+    "policy_id": "P-1003",
+    "holder_name": "Devon Cobb",
+    "claimant_sub": "claimant-003",
+    "state": "OH",
+    "form": "HO-3",
+    "coverage_a_dwelling": 250000,
+    "coverage_c_contents": 125000,
+    "deductible": 1000,
+    "start_date": "2026-11-02",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1004",
+    "holder_name": "Blake Ives",
+    "claimant_sub": "claimant-004",
+    "state": "NY",
+    "form": "HO-3",
+    "coverage_a_dwelling": 400000,
+    "coverage_c_contents": 200000,
+    "deductible": 2500,
+    "start_date": "2020-01-20",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1005",
+    "holder_name": "Blake Jarvis",
+    "claimant_sub": "claimant-005",
+    "state": "CA",
+    "form": "HO-3",
+    "coverage_a_dwelling": 300000,
+    "coverage_c_contents": 150000,
+    "deductible": 2500,
+    "start_date": "2019-09-09",
+    "endorsements": [
+      "HO-EQ-01"
+    ]
+  },
+  {
+    "policy_id": "P-1006",
+    "holder_name": "Harper Alder",
+    "claimant_sub": "claimant-006",
+    "state": "FL",
+    "form": "HO-3",
+    "coverage_a_dwelling": 200000,
+    "coverage_c_contents": 100000,
+    "deductible": 1000,
+    "start_date": "2024-03-14",
+    "endorsements": [
+      "HO-FL-01",
+      "HO-JW-01"
+    ]
+  },
+  {
+    "policy_id": "P-1007",
+    "holder_name": "Kendall Dunmore",
+    "claimant_sub": "claimant-007",
+    "state": "OH",
+    "form": "HO-3",
+    "coverage_a_dwelling": 400000,
+    "coverage_c_contents": 200000,
+    "deductible": 1000,
+    "start_date": "2021-10-09",
+    "endorsements": [
+      "HO-FL-01",
+      "HO-SB-01"
+    ]
+  },
+  {
+    "policy_id": "P-1008",
+    "holder_name": "Casey Grove",
+    "claimant_sub": "claimant-008",
+    "state": "CA",
+    "form": "HO-3",
+    "coverage_a_dwelling": 300000,
+    "coverage_c_contents": 150000,
+    "deductible": 1000,
+    "start_date": "2024-05-24",
+    "endorsements": [
+      "HO-FL-01"
+    ]
+  },
+  {
+    "policy_id": "P-1009",
+    "holder_name": "Blake Grove",
+    "claimant_sub": "claimant-009",
+    "state": "FL",
+    "form": "HO-3",
+    "coverage_a_dwelling": 300000,
+    "coverage_c_contents": 150000,
+    "deductible": 2500,
+    "start_date": "2023-11-04",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1010",
+    "holder_name": "Jordan Ives",
+    "claimant_sub": "claimant-010",
+    "state": "FL",
+    "form": "HO-3",
+    "coverage_a_dwelling": 400000,
+    "coverage_c_contents": 200000,
+    "deductible": 1000,
+    "start_date": "2020-08-13",
+    "endorsements": [
+      "HO-JW-01"
+    ]
+  },
+  {
+    "policy_id": "P-1011",
+    "holder_name": "Finley Jarvis",
+    "claimant_sub": "claimant-011",
+    "state": "TX",
+    "form": "HO-3",
+    "coverage_a_dwelling": 200000,
+    "coverage_c_contents": 100000,
+    "deductible": 1000,
+    "start_date": "2024-04-02",
+    "endorsements": [
+      "HO-FL-01"
+    ]
+  },
+  {
+    "policy_id": "P-1012",
+    "holder_name": "Devon Briar",
+    "claimant_sub": "claimant-012",
+    "state": "NY",
+    "form": "HO-3",
+    "coverage_a_dwelling": 300000,
+    "coverage_c_contents": 150000,
+    "deductible": 2500,
+    "start_date": "2022-09-19",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1013",
+    "holder_name": "Finley Fairbanks",
+    "claimant_sub": "claimant-013",
+    "state": "TX",
+    "form": "HO-3",
+    "coverage_a_dwelling": 300000,
+    "coverage_c_contents": 150000,
+    "deductible": 1000,
+    "start_date": "2024-11-21",
+    "endorsements": [
+      "HO-EQ-01",
+      "HO-JW-01"
+    ]
+  },
+  {
+    "policy_id": "P-1014",
+    "holder_name": "Jordan Grove",
+    "claimant_sub": "claimant-014",
+    "state": "CA",
+    "form": "HO-3",
+    "coverage_a_dwelling": 250000,
+    "coverage_c_contents": 125000,
+    "deductible": 2500,
+    "start_date": "2026-03-07",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1015",
+    "holder_name": "Avery Fairbanks",
+    "claimant_sub": "claimant-015",
+    "state": "NY",
+    "form": "HO-3",
+    "coverage_a_dwelling": 300000,
+    "coverage_c_contents": 150000,
+    "deductible": 1000,
+    "start_date": "2024-06-10",
+    "endorsements": [
+      "HO-EQ-01",
+      "HO-SB-01"
+    ]
+  },
+  {
+    "policy_id": "P-1016",
+    "holder_name": "Jordan Grove",
+    "claimant_sub": "claimant-016",
+    "state": "NY",
+    "form": "HO-3",
+    "coverage_a_dwelling": 250000,
+    "coverage_c_contents": 125000,
+    "deductible": 2500,
+    "start_date": "2025-03-30",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1017",
+    "holder_name": "Kendall Ives",
+    "claimant_sub": "claimant-017",
+    "state": "CA",
+    "form": "HO-3",
+    "coverage_a_dwelling": 400000,
+    "coverage_c_contents": 200000,
+    "deductible": 2500,
+    "start_date": "2022-10-01",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1018",
+    "holder_name": "Casey Ives",
+    "claimant_sub": "claimant-018",
+    "state": "NY",
+    "form": "HO-3",
+    "coverage_a_dwelling": 200000,
+    "coverage_c_contents": 100000,
+    "deductible": 1000,
+    "start_date": "2025-07-30",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1019",
+    "holder_name": "Casey Grove",
+    "claimant_sub": "claimant-019",
+    "state": "OH",
+    "form": "HO-3",
+    "coverage_a_dwelling": 200000,
+    "coverage_c_contents": 100000,
+    "deductible": 2500,
+    "start_date": "2022-07-12",
+    "endorsements": [
+      "HO-RC-01",
+      "HO-SB-01"
+    ]
+  },
+  {
+    "policy_id": "P-1020",
+    "holder_name": "Kendall Alder",
+    "claimant_sub": "claimant-020",
+    "state": "FL",
+    "form": "HO-3",
+    "coverage_a_dwelling": 300000,
+    "coverage_c_contents": 150000,
+    "deductible": 2500,
+    "start_date": "2025-07-23",
+    "endorsements": [
+      "HO-RC-01"
+    ]
+  },
+  {
+    "policy_id": "P-1021",
+    "holder_name": "Casey Hale",
+    "claimant_sub": "claimant-021",
+    "state": "FL",
+    "form": "HO-3",
+    "coverage_a_dwelling": 300000,
+    "coverage_c_contents": 150000,
+    "deductible": 1000,
+    "start_date": "2021-02-11",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1022",
+    "holder_name": "Emery Ives",
+    "claimant_sub": "claimant-022",
+    "state": "OH",
+    "form": "HO-3",
+    "coverage_a_dwelling": 250000,
+    "coverage_c_contents": 125000,
+    "deductible": 1000,
+    "start_date": "2022-08-13",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1023",
+    "holder_name": "Kendall Ives",
+    "claimant_sub": "claimant-023",
+    "state": "FL",
+    "form": "HO-3",
+    "coverage_a_dwelling": 300000,
+    "coverage_c_contents": 150000,
+    "deductible": 2500,
+    "start_date": "2026-08-04",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1024",
+    "holder_name": "Finley Ellery",
+    "claimant_sub": "claimant-024",
+    "state": "TX",
+    "form": "HO-3",
+    "coverage_a_dwelling": 200000,
+    "coverage_c_contents": 100000,
+    "deductible": 1000,
+    "start_date": "2020-06-12",
+    "endorsements": []
+  },
+  {
+    "policy_id": "P-1025",
+    "holder_name": "Blake Hale",
+    "claimant_sub": "claimant-025",
+    "state": "FL",
+    "form": "HO-3",
+    "coverage_a_dwelling": 250000,
+    "coverage_c_contents": 125000,
+    "deductible": 1000,
+    "start_date": "2021-06-24",
+    "endorsements": [
+      "HO-EQ-01",
+      "HO-SB-01"
+    ]
+  }
+]

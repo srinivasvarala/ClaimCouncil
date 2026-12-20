@@ -1,0 +1,39 @@
+# CLAUDE.md: ClaimCouncil
+
+Governed multi-agent insurance claims adjudication on Amazon Bedrock AgentCore + LangGraph. A portfolio POC (not production) deployed with AWS CDK (Python) and torn down after use.
+
+## Read first (in this order)
+- `docs/intent.md`: why this project exists, scenarios, success criteria, non-goals
+- `docs/spec.md`: requirements (FR/NFR), design, acceptance criteria
+- `docs/STATUS.md`: current phase, done, next, blockers, open questions. **Update it at the end of every work session.**
+
+## Stack
+- Python 3.12, `uv` for dependencies (`uv.lock` committed)
+- AWS CDK (Python), region `us-east-1`
+- Bedrock AgentCore (Runtime, Gateway, Identity, Memory, Policy, Evaluations, Observability)
+- LangGraph for orchestration, `langchain-mcp-adapters` for MCP, A2A for the Fraud agent
+- Bedrock models, cost-tiered (Nova Lite / Claude Haiku workers; Sonnet only for Adjudicator and eval judge). Model IDs live in `config/models.yaml`
+- Bedrock KB on Aurora Serverless v2 pgvector (hybrid search), DynamoDB on-demand, S3, Lambda, Cognito
+- Cedar for tool-level policy, Bedrock Guardrails (incl. Automated Reasoning)
+
+## Layout (target)
+`infra/` CDK app · `agents/{orchestrator,fraud,shared}` · `mcp_servers/` · `policies/` (cedar + tests, guardrail rules) · `data/` synthetic data · `evals/` · `ui/` · `docs/`
+
+## Commands (Makefile, once created)
+`make test` · `make synth` · `make data` · `make corpus` · `make seed` (dry run; `APPLY=1` writes) · `make deploy` · `make destroy` (never yet exercised) · `make bootstrap` (already done). Scripts: `scripts/warmup.py`, `scripts/ingest.py [--reset]`, `scripts/aurora_setup.py`; eval: `uv run python -m evals.retrieval_eval`. Not implemented yet: `make eval`, `make ui`, `make verify-teardown`.
+
+## Conventions
+- **Cost first.** No NAT gateway, no OpenSearch Serverless, no always-on compute. Prefer scale-to-zero or pay-per-use. Log retention 3 days. Ask before adding anything with an hourly charge.
+- **Everything in CDK.** No console-only changes. All resources `RemovalPolicy.DESTROY` and tagged `project=claimcouncil`.
+- **LLMs never authorize money.** Payments go only through the `issue_payment` MCP tool, which Cedar gates. Never bypass this for convenience.
+- **New tool → Cedar policy + unit test.** **New agent behavior → eval case.** **New prompt input from users → treat as untrusted and spotlight it.**
+- Validate all tool I/O with Pydantic; fail closed.
+- Synthetic data only. No real PII, no secrets, account IDs or ARNs with account numbers in the repo (public GitHub).
+- Don't hardcode model IDs or region; read from config.
+- Keep changes small and tested. Run `make test` (ruff, mypy, pytest, cdk synth with cdk-nag) before calling work done.
+- Decisions with trade-offs go in `docs/adr/NNNN-title.md`.
+
+## Working rules
+- Check the AWS docs for current AgentCore and Bedrock API/CDK shapes before writing code. These services are new and change quickly; don't rely on memory.
+- Never run `cdk deploy`, create AWS resources, or call paid Bedrock models without the user's go-ahead in that session. `cdk synth` and local tests are fine.
+- Always finish a session with `make destroy` guidance, and note any live resources in `docs/STATUS.md`.

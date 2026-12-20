@@ -1,0 +1,12 @@
+# Allow-list: the agent images need only these files. Everything else (cdk.out, .venv, data, docs,
+# infra, tests, .git, credentials) stays out of the build context and out of the image.
+*
+!pyproject.toml
+!uv.lock
+!agents
+!config/models.yaml
+!mcp_servers/__init__.py
+!mcp_servers/common/__init__.py
+!mcp_servers/common/limits.py
+**/__pycache__
+**/*.pyc

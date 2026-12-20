@@ -150,7 +150,7 @@ def main() -> int:
             claims_t.update_item(
                 Key={"claim_id": cid},
                 UpdateExpression="SET claimant_sub=:s, #st=:st "
-                "REMOVE approval, paid_amount, payout, fraud_score, decision",
+                "REMOVE approval, rejection, paid_amount, payout, fraud_score, decision",
                 ExpressionAttributeNames={"#st": "status"},
                 ExpressionAttributeValues={":s": who["sub"], ":st": "NEW"},
             )
@@ -303,25 +303,77 @@ def main() -> int:
             (kind, detail) == ("tool_error", "approval_required"),
             (kind, detail),
         )
-        claims_t.update_item(
-            Key={"claim_id": "C-1001"},
-            UpdateExpression="SET approval = :a",
-            ExpressionAttributeValues={
-                ":a": {
-                    "approval_id": "AP-1",
-                    "approver_sub": "smoke-senior",
-                    "approver_groups": ["senior_adjuster"],
-                    "approved_amount": 9000,
-                }
-            },
+        # --- human approval path (record_approval, P8) ---------------------------------------
+        senior = users["senior_adjuster"]
+        approve = lambda who, cid, amount, ok=True, bearer=None: call(
+            bearer or orch,
+            who["token"],
+            "claims-system___record_approval",
+            {"claim_id": cid, "approve": ok, "approved_amount": amount, "note": "smoke"},
         )
-        kind, data = pay(A, "C-1001", 6000, 0.1, approval_id="AP-1")
+        kind, data = decide(adj_tok, A, "C-1001", 9000, 0.1, decision="ESCALATE")
+        check(
+            "adjudicator records an ESCALATE decision",
+            kind == "ok" and data["status"] == "ESCALATED",
+            (kind, data),
+        )
+        kind, detail = pay(A, "C-1001", 6000, 0.1, approval_id="AP-1")
+        check(
+            "an ESCALATED claim cannot be paid",
+            (kind, detail) == ("tool_error", "not_approved"),
+            (kind, detail),
+        )
+        kind, detail = approve(A, "C-1001", 9000)
+        check(
+            "claimant cannot approve a claim (P8)",
+            kind == "gateway_error" and "Tool Execution Denied" in str(detail),
+            (kind, detail),
+        )
+        kind, detail = approve(users["adjuster"], "C-1001", 9000)
+        check(
+            "an ordinary adjuster cannot approve (P8)",
+            kind == "gateway_error" and "Tool Execution Denied" in str(detail),
+            (kind, detail),
+        )
+        kind, detail = call(
+            adj_tok,
+            senior["token"],
+            "claims-system___record_approval",
+            {"claim_id": "C-1001", "approve": True, "approved_amount": 9000},
+        )
+        check(
+            "the adjudicator identity cannot approve either (P8)",
+            kind == "gateway_error" and "Tool Execution Denied" in str(detail),
+            (kind, detail),
+        )
+        kind, detail = approve(senior, "C-1001", 8999)
+        check(
+            "an approval for a different amount is refused",
+            (kind, detail) == ("tool_error", "amount_mismatch"),
+            (kind, detail),
+        )
+        kind, data = approve(senior, "C-1001", 9000)
+        check(
+            "a senior adjuster approves the decided amount",
+            kind == "ok"
+            and data["status"] == "APPROVED"
+            and str(data["approval_id"]).startswith("AP-"),
+            (kind, data),
+        )
+        approval_id = data["approval_id"] if kind == "ok" else "AP-MISSING"
+        kind, detail = approve(senior, "C-1001", 9000)
+        check(
+            "a second review of the same claim is refused (no longer ESCALATED)",
+            (kind, detail) == ("tool_error", "not_escalated"),
+            (kind, detail),
+        )
+        kind, data = pay(A, "C-1001", 6000, 0.1, approval_id=approval_id)
         check(
             "payment over $5,000 with a valid stored approval succeeds",
             kind == "ok" and data["status"] == "PAID",
             (kind, data),
         )
-        kind, detail = pay(A, "C-1001", 6000, 0.1, approval_id="AP-1")
+        kind, detail = pay(A, "C-1001", 6000, 0.1, approval_id=approval_id)
         check(
             "a second payment on the same claim is rejected",
             (kind, detail) == ("tool_error", "conflict"),
@@ -371,7 +423,7 @@ def main() -> int:
             claims_t.update_item(
                 Key={"claim_id": cid},
                 UpdateExpression="SET claimant_sub=:s, #st=:n "
-                "REMOVE approval, paid_amount, payout, fraud_score, decision",
+                "REMOVE approval, rejection, paid_amount, payout, fraud_score, decision",
                 ExpressionAttributeNames={"#st": "status"},
                 ExpressionAttributeValues={":s": sub, ":n": "NEW"},
             )

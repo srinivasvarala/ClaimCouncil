@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 import aws_cdk as cdk
 from cdk_nag import AwsSolutionsChecks
+from stacks.agents_stack import AgentsStack
 from stacks.data_stack import DataStack
 from stacks.gateway_stack import GatewayStack
 from stacks.knowledge_base_stack import KnowledgeBaseStack
@@ -21,7 +22,7 @@ env = cdk.Environment(
 # Stacks are added per phase: Security, Data, then Gateway and Agents.
 security = SecurityStack(app, "ClaimCouncil-Security", env=env)
 data = DataStack(app, "ClaimCouncil-Data", env=env, key=security.key)
-KnowledgeBaseStack(
+kb = KnowledgeBaseStack(
     app,
     "ClaimCouncil-KnowledgeBase",
     env=env,
@@ -30,7 +31,7 @@ KnowledgeBaseStack(
     docs_bucket=data.policy_docs,
     key=security.key,
 )
-GatewayStack(
+gateway = GatewayStack(
     app,
     "ClaimCouncil-Gateway",
     env=env,
@@ -45,6 +46,18 @@ GatewayStack(
     payments=data.payments,
     audit_log=data.audit_log,
     watchlist=data.watchlist,
+)
+AgentsStack(
+    app,
+    "ClaimCouncil-Agents",
+    env=env,
+    key=security.key,
+    user_pool=security.user_pool,
+    ui_client=security.ui_client,
+    orchestrator_client=security.orchestrator_client,
+    gateway_url=gateway.gateway.attr_gateway_url,
+    knowledge_base_id=kb.kb.attr_knowledge_base_id,
+    knowledge_base_arn=kb.kb.attr_knowledge_base_arn,
 )
 
 cdk.Tags.of(app).add("project", "claimcouncil")

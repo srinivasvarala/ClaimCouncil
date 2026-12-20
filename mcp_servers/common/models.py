@@ -80,6 +80,19 @@ class RecordDecisionIn(ToolInput):
     fraud_score: float = Field(ge=0, le=1)
 
 
+class RecordApprovalIn(ToolInput):
+    """A senior_adjuster's decision on an ESCALATED claim, bound to the claim and the amount."""
+
+    claim_id: str = Field(pattern=ID)
+    approve: bool = Field(description="True to approve the escalated payout, false to reject it")
+    approved_amount: int = Field(
+        ge=0,
+        le=10_000_000,
+        description="Must equal the decided payout the reviewer was shown (binds the approval)",
+    )
+    note: str | None = Field(default=None, max_length=500, description="Reviewer's note")
+
+
 class IssuePaymentIn(ToolInput):
     claim_id: str = Field(pattern=ID)
     amount: int = Field(gt=0, le=10_000_000, description="Payment in whole USD")

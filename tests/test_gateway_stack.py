@@ -116,7 +116,7 @@ def test_openapi_spec_has_operation_ids_and_a_real_server_url(stack):
 def test_policies_wait_for_all_targets_and_permits_are_validated_strictly(stack):
     _, t = stack
     policies = resources(t, "AWS::BedrockAgentCore::Policy")
-    assert len(policies) == 7
+    assert len(policies) == 8
     target_ids = set(resources(t, "AWS::BedrockAgentCore::GatewayTarget"))
     for policy in policies.values():
         assert target_ids <= set(policy["DependsOn"])

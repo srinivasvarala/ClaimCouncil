@@ -5,9 +5,10 @@ against stored data, which Cedar cannot see. issue_payment is the only code path
 """
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 from mcp_servers.common import audit, store
@@ -17,6 +18,7 @@ from mcp_servers.common.models import (
     CreateClaimIn,
     GetClaimIn,
     IssuePaymentIn,
+    RecordApprovalIn,
     RecordDecisionIn,
     UpdateClaimIn,
 )
@@ -37,12 +39,23 @@ def _claim(claim_id: str) -> dict[str, Any]:
 
 
 def _public(claim: dict[str, Any]) -> dict[str, Any]:
-    """What a caller may see: never the internal approval record."""
-    return store.from_ddb({k: v for k, v in claim.items() if k != "approval"})
+    """What a caller may see: never the internal approval or rejection records."""
+    return store.from_ddb({k: v for k, v in claim.items() if k not in ("approval", "rejection")})
 
 
 def _can_see(user, claim: dict[str, Any]) -> bool:
     return user.is_staff or claim.get("claimant_sub") == user.sub
+
+
+def _prior_claims_12m(claimant_sub: str) -> int:
+    """The count the fraud floor trusts is computed here from stored claims, never from the caller."""
+    cutoff = (date.today() - timedelta(days=365)).isoformat()
+    resp = store.table("CLAIMS_TABLE").query(
+        IndexName="by_claimant",
+        KeyConditionExpression=Key("claimant_sub").eq(claimant_sub),
+        Limit=50,
+    )
+    return sum(1 for c in resp.get("Items", []) if str(c.get("report_date", "")) >= cutoff)
 
 
 def create_claim(args: CreateClaimIn) -> dict[str, Any]:
@@ -66,7 +79,7 @@ def create_claim(args: CreateClaimIn) -> dict[str, Any]:
         "claimed_amount": args.claimed_amount,
         "item_age_years": args.item_age_years,
         "vendor_id": args.vendor_id,
-        "prior_claims_12m": 0,
+        "prior_claims_12m": _prior_claims_12m(policy["claimant_sub"]),
         "description": args.description,
         "tags": [],
         "status": "NEW",
@@ -166,6 +179,88 @@ def record_decision(args: RecordDecisionIn) -> dict[str, Any]:
         detail={"decision": args.decision, "payout": args.payout, "fraud_score": args.fraud_score},
     )
     return _public(_claim(args.claim_id))
+
+
+def record_approval(args: RecordApprovalIn) -> dict[str, Any]:
+    """Human-in-the-loop write path. Only a senior_adjuster identity (verified by the gateway
+    interceptor) may call it, and only for an ESCALATED claim. The approval is bound to the claim
+    and the exact decided payout, can be written once, and can never be the claimant's own."""
+    user = require_user(args)
+    claim = _claim(args.claim_id)
+    if "senior_adjuster" not in user.groups:
+        raise ToolError(
+            "forbidden", "only a senior_adjuster may record an approval", claim_id=args.claim_id
+        )
+    if claim.get("claimant_sub") == user.sub:
+        raise ToolError(
+            "forbidden", "an approver may not approve their own claim", claim_id=args.claim_id
+        )
+    if claim.get("status") != "ESCALATED" or claim.get("decision") != "ESCALATE":
+        raise ToolError(
+            "not_escalated", "only an ESCALATED claim can be reviewed", claim_id=args.claim_id
+        )
+    payout = int(claim.get("payout", 0))
+    if args.approved_amount != payout:
+        raise ToolError(
+            "amount_mismatch",
+            "approved_amount must equal the decided payout",
+            claim_id=args.claim_id,
+        )
+    if args.approve and payout <= 0:
+        raise ToolError(
+            "nothing_to_approve", "a zero payout cannot be approved", claim_id=args.claim_id
+        )
+    now = datetime.now(UTC).isoformat()
+    approval_id = f"AP-{uuid.uuid4().hex[:10].upper()}"
+    review = {
+        "approval_id": approval_id,
+        "approver_sub": user.sub,
+        "approver_groups": list(user.groups),
+        "approved_amount": args.approved_amount,
+        "note": args.note,
+        "reviewed_at": now,
+    }
+    field = "approval" if args.approve else "rejection"
+    try:
+        store.table("CLAIMS_TABLE").update_item(
+            Key={"claim_id": args.claim_id},
+            UpdateExpression=f"SET #s = :new, {field} = :r",
+            # One review per claim, and only while it is still ESCALATED (not paid, not decided).
+            ConditionExpression=(
+                "#s = :esc AND attribute_not_exists(approval) AND attribute_not_exists(rejection)"
+            ),
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues=store.to_ddb(
+                {
+                    ":new": "APPROVED" if args.approve else "DENIED",
+                    ":esc": "ESCALATED",
+                    ":r": review,
+                }
+            ),
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ToolError(
+                "conflict", "claim was already reviewed", claim_id=args.claim_id
+            ) from exc
+        raise
+    audit.write(
+        claim_id=args.claim_id,
+        tool="record_approval",
+        outcome="ALLOWED",
+        actor=user.sub,
+        groups=user.groups,
+        detail={
+            "approve": args.approve,
+            "amount": args.approved_amount,
+            "approval_id": approval_id,
+        },
+    )
+    return {
+        "claim_id": args.claim_id,
+        "status": "APPROVED" if args.approve else "DENIED",
+        "approval_id": approval_id if args.approve else None,
+    }
 
 
 def _verify_approval(claim: dict[str, Any], args: IssuePaymentIn) -> None:
@@ -270,6 +365,7 @@ handler = make_handler(
         "get_claim": (GetClaimIn, get_claim),
         "update_claim": (UpdateClaimIn, update_claim),
         "record_decision": (RecordDecisionIn, record_decision),
+        "record_approval": (RecordApprovalIn, record_approval),
         "issue_payment": (IssuePaymentIn, issue_payment),
     }
 )

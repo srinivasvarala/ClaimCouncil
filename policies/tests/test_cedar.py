@@ -47,7 +47,7 @@ def test_each_file_is_one_statement_with_known_placeholders():
 
 
 def test_schema_covers_every_tool():
-    assert len(actions()) == 11
+    assert len(actions()) == 12
 
 
 # ---- P1: payment limit, fraud score, approval ------------------------------------------
@@ -189,3 +189,25 @@ def test_the_adjudicator_has_no_other_permissions():
     assert not allowed(ADJ, PAY, claim_id="C-1", amount=1, fraud_score="0.1", acting_user=USER)
     assert not allowed(ADJ, "claims-system___get_claim", claim_id="C-1", acting_user=USER)
     assert not allowed(ADJ, "fraud-signals___claim_history", claimant_sub="c1")
+
+
+# ---- P8: only a verified senior_adjuster, relayed by the orchestrator, may record an approval -----
+APPROVE = "claims-system___record_approval"
+REVIEW = {"claim_id": "C-1", "approve": True, "approved_amount": 9000}
+SENIOR = {"sub": "sr-1", "groups": ["senior_adjuster"]}
+
+
+def test_p8_only_a_senior_adjuster_via_the_orchestrator():
+    assert allowed(ORCH, APPROVE, **REVIEW, acting_user=SENIOR)
+    assert allowed(
+        ORCH, APPROVE, **REVIEW, acting_user={"sub": "x", "groups": ["adjuster", "senior_adjuster"]}
+    )
+    assert not allowed(ORCH, APPROVE, **REVIEW, acting_user=USER)  # claimant
+    assert not allowed(ORCH, APPROVE, **REVIEW, acting_user={"sub": "a", "groups": ["adjuster"]})
+    assert not allowed(ORCH, APPROVE, **REVIEW, acting_user={"sub": "a"})  # no groups at all
+    assert not allowed(ORCH, APPROVE, **REVIEW)  # no verified user
+
+
+def test_p8_other_identities_may_not_relay_an_approval():
+    for who in (ADJ, FRAUD, OTHER):
+        assert not allowed(who, APPROVE, **REVIEW, acting_user=SENIOR)

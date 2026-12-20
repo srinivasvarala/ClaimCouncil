@@ -358,3 +358,132 @@ def test_limits_have_one_definition():
 
     assert h.PAYMENT_LIMIT is limits.PAYMENT_LIMIT or h.PAYMENT_LIMIT == limits.PAYMENT_LIMIT
     assert h.FRAUD_LIMIT == limits.FRAUD_LIMIT
+
+
+# ---- record_approval (human-in-the-loop) -----------------------------------------------------
+SENIOR = {"sub": "sr-1", "groups": ["senior_adjuster"]}
+
+
+def escalate(db, claim_id="C-A", payout=9000, fraud=0.2):
+    claims(db).update_item(
+        Key={"claim_id": claim_id},
+        UpdateExpression="SET #s = :s, decision = :d, payout = :p, fraud_score = :f",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={
+            ":s": "ESCALATED",
+            ":d": "ESCALATE",
+            ":p": payout,
+            ":f": Decimal(str(fraud)),
+        },
+    )
+
+
+def review(user=SENIOR, **kw):
+    args = {"claim_id": "C-A", "approve": True, "approved_amount": 9000} | kw
+    return call(handler, T, "record_approval", acting_user=user, **args)
+
+
+def test_senior_approval_unlocks_payment_exactly_once(db):
+    escalate(db)
+    r = review()
+    assert r["ok"] and r["data"]["status"] == "APPROVED"
+    approval_id = r["data"]["approval_id"]
+    assert approval_id.startswith("AP-")
+    assert (
+        claims(db).get_item(Key={"claim_id": "C-A"})["Item"]["approval"]["approver_sub"] == "sr-1"
+    )
+    paid = pay(claim_id="C-A", amount=9000, fraud_score=0.0, approval_id=approval_id)
+    assert paid["ok"] and paid["data"]["status"] == "PAID"
+    assert any(a["tool"] == "record_approval" and a["outcome"] == "ALLOWED" for a in audit_rows(db))
+
+
+def test_approval_does_not_leak_through_get_claim(db):
+    escalate(db)
+    review()
+    got = call(handler, T, "get_claim", claim_id="C-A", acting_user=ADJUSTER)["data"]
+    assert "approval" not in got and "rejection" not in got
+
+
+@pytest.mark.parametrize("user", [ALICE, ADJUSTER, {"sub": "x", "groups": []}])
+def test_only_a_senior_adjuster_may_approve(db, user):
+    escalate(db)
+    assert review(user=user)["error"] == "forbidden"
+    assert "approval" not in claims(db).get_item(Key={"claim_id": "C-A"})["Item"]
+
+
+def test_approver_cannot_be_the_claimant(db):
+    escalate(db)
+    own = {"sub": "claimant-001", "groups": ["claimant", "senior_adjuster"]}  # owns C-A
+    assert review(user=own)["error"] == "forbidden"
+
+
+def test_approval_is_bound_to_the_exact_amount(db):
+    escalate(db)
+    assert review(approved_amount=9001)["error"] == "amount_mismatch"
+    assert review(approved_amount=1)["error"] == "amount_mismatch"
+
+
+def test_only_an_escalated_claim_can_be_reviewed(db):
+    # C-A is APPROVED (fixture), so a "senior approval" cannot be attached to it.
+    assert review()["error"] == "not_escalated"
+
+
+def test_a_claim_is_reviewed_once(db):
+    escalate(db)
+    assert review()["ok"]
+    assert review()["error"] == "not_escalated"  # now APPROVED, no longer ESCALATED
+
+
+def test_rejection_denies_the_claim_and_blocks_payment(db):
+    escalate(db)
+    r = review(approve=False)
+    assert r["ok"] and r["data"] == {"claim_id": "C-A", "status": "DENIED", "approval_id": None}
+    assert pay(claim_id="C-A", amount=9000, fraud_score=0.0)["error"] == "not_approved"
+
+
+def test_zero_payout_cannot_be_approved(db):
+    escalate(db, payout=0)
+    assert review(approved_amount=0)["error"] == "nothing_to_approve"
+    assert review(approved_amount=0, approve=False)["ok"]
+
+
+def test_high_fraud_claim_needs_the_approval_even_for_a_small_payout(db):
+    escalate(db, payout=1000, fraud=0.8)
+    approval_id = review(approved_amount=1000)["data"]["approval_id"]
+    assert pay(claim_id="C-A", amount=1000, fraud_score=0.0)["error"] == "approval_required"
+    assert pay(claim_id="C-A", amount=1000, fraud_score=0.0, approval_id=approval_id)["ok"]
+
+
+def test_review_requires_a_verified_user(db):
+    escalate(db)
+    r = call(handler, T, "record_approval", claim_id="C-A", approve=True, approved_amount=9000)
+    assert r["error"] == "no_acting_user"
+
+
+def test_create_claim_computes_prior_claims_from_stored_claims_not_the_caller(db):
+    base = {
+        "loss_type": "fire",
+        "property_type": "dwelling",
+        "loss_date": "2026-12-01",
+        "claimed_amount": 2000,
+        "description": "kitchen fire",
+    }
+    # A claim reported long ago does not count; a spoofed value from the caller is rejected.
+    db.Table("claimcouncil-claims").put_item(
+        Item={"claim_id": "C-OLD", "claimant_sub": "claimant-001", "report_date": "2020-01-01"}
+    )
+    first = call(handler, T, "create_claim", policy_id="P-1", acting_user=ALICE, **base)
+    n = first["data"]["prior_claims_12m"]  # the fixture already holds some recent claims
+    rows = db.Table("claimcouncil-claims").scan()["Items"]
+    recent = [
+        c for c in rows if c.get("claimant_sub") == "claimant-001" and c["claim_id"] != "C-OLD"
+    ]
+    assert n == len(recent) - 1  # everything stored except the old claim and the one just created
+    second = call(handler, T, "create_claim", policy_id="P-1", acting_user=ALICE, **base)
+    assert second["data"]["prior_claims_12m"] == n + 1
+    third = call(handler, T, "create_claim", policy_id="P-1", acting_user=ALICE, **base)
+    assert third["data"]["prior_claims_12m"] == n + 2
+    spoof = call(
+        handler, T, "create_claim", policy_id="P-1", acting_user=ALICE, prior_claims_12m=0, **base
+    )
+    assert spoof["error"] == "invalid_input"

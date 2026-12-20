@@ -27,6 +27,13 @@ TARGETS: dict[str, dict[str, tuple[str, type[BaseModel]]]] = {
             "Record the adjudication decision, payout and fraud score (adjudicator identity only).",
             m.RecordDecisionIn,
         ),
+        "record_approval": (
+            (
+                "Record a senior_adjuster's approval or rejection of an ESCALATED claim. The "
+                "approved amount must equal the decided payout."
+            ),
+            m.RecordApprovalIn,
+        ),
         "issue_payment": (
             (
                 f"Pay an APPROVED claim. Over {PAYMENT_LIMIT} USD, or a stored fraud score >= "
@@ -94,6 +101,7 @@ USER_REQUIRED = {
     "get_claim",
     "update_claim",
     "record_decision",
+    "record_approval",
     "issue_payment",
     "get_policy",
     "list_endorsements",

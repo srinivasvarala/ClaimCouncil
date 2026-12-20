@@ -3,7 +3,7 @@ export AWS_PROFILE := $(PROFILE)
 export AWS_REGION ?= us-east-1
 export JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION := 1
 
-.PHONY: corpus data help login whoami lint test synth bootstrap deploy seed smoke eval ui destroy verify-teardown
+.PHONY: corpus data help login whoami lint test synth bootstrap deploy seed smoke demo eval ui destroy verify-teardown
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1 | tr '\n' ' '; echo
@@ -32,6 +32,8 @@ corpus:  ## regenerate the synthetic policy corpus
 	uv run python -m data.corpus_gen
 seed:  ## dry run; add APPLY=1 to write to DynamoDB
 	uv run python -m scripts.seed $(if $(APPLY),--apply,)
+demo:  ## live: 5 scenarios through the deployed orchestrator (costs cents; temp users; writes docs/results/demo.md)
+	uv run python -m scripts.demo
 smoke:  ## live auth matrix against the deployed gateway (creates and deletes temp users)
 	uv run python -m scripts.gateway_smoke
 eval ui:

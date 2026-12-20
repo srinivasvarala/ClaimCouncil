@@ -4,12 +4,19 @@ Guardrails are added in Phase 5.
 """
 
 import os
+from pathlib import Path
 
 import aws_cdk as cdk
 from aws_cdk import aws_budgets as budgets
 from aws_cdk import aws_cognito as cognito
+from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
+from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_logs as logs
+from aws_cdk import custom_resources as cr
 from constructs import Construct
+
+ROOT = Path(__file__).resolve().parents[2]
 
 GROUPS = {
     "claimant": "Files claims; sees only their own",
@@ -18,6 +25,13 @@ GROUPS = {
     "siu": "Special investigations; may see fraud signals",
 }
 BUDGET_USD = 20
+# AgentCore Identity credential providers hold the M2M client secrets (write-only). Names are
+# static so other stacks reference them without importing any secret value.
+PROVIDER_NAMES = {
+    "orchestrator": "claimcouncil-orchestrator-m2m",
+    "adjudicator": "claimcouncil-adjudicator-m2m",
+    "fraud": "claimcouncil-fraud-m2m",
+}
 
 
 class SecurityStack(cdk.Stack):
@@ -119,6 +133,81 @@ class SecurityStack(cdk.Stack):
             [cognito.OAuthScope.resource_server(self.resource_server, invoke_gateway)],
         )
 
+        # --- AgentCore Identity: the only place the M2M client secrets are copied to. A small
+        # custom resource reads each secret from Cognito itself, so no secret is ever a CloudFormation
+        # property (resolved properties are readable in stack events for 90 days).
+        discovery = (
+            f"https://cognito-idp.{self.region}.amazonaws.com/{self.user_pool.user_pool_id}"
+            "/.well-known/openid-configuration"
+        )
+        provider_fn = lambda_.Function(
+            self,
+            "ProviderFn",
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            architecture=lambda_.Architecture.ARM_64,
+            handler="index.handler",
+            code=lambda_.Code.from_asset(str(ROOT / "infra" / "custom" / "oauth_provider")),
+            timeout=cdk.Duration.minutes(2),
+            log_group=logs.LogGroup(
+                self,
+                "ProviderFnLogs",
+                retention=logs.RetentionDays.THREE_DAYS,
+                removal_policy=cdk.RemovalPolicy.DESTROY,
+            ),
+        )
+        provider_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["cognito-idp:DescribeUserPoolClient"],
+                resources=[self.user_pool.user_pool_arn],
+            )
+        )
+        vault = f"arn:aws:bedrock-agentcore:{self.region}:{self.account}:token-vault/default"
+        provider_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=[
+                    "bedrock-agentcore:CreateOauth2CredentialProvider",
+                    "bedrock-agentcore:UpdateOauth2CredentialProvider",
+                    "bedrock-agentcore:DeleteOauth2CredentialProvider",
+                    "bedrock-agentcore:GetOauth2CredentialProvider",
+                    "bedrock-agentcore:CreateTokenVault",
+                    "bedrock-agentcore:GetTokenVault",
+                ],
+                resources=[vault, f"{vault}/oauth2credentialprovider/*"],
+            )
+        )
+        provider_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=[
+                    "secretsmanager:CreateSecret",
+                    "secretsmanager:PutSecretValue",
+                    "secretsmanager:UpdateSecret",
+                    "secretsmanager:DeleteSecret",
+                    "secretsmanager:DescribeSecret",
+                    "secretsmanager:TagResource",
+                ],
+                resources=[
+                    f"arn:aws:secretsmanager:{self.region}:{self.account}:secret:bedrock-agentcore-identity!default/oauth2/*"
+                ],
+            )
+        )
+        provider_cr = cr.Provider(self, "ProviderCr", on_event_handler=provider_fn)
+        for key_, client in {
+            "orchestrator": self.orchestrator_client,
+            "adjudicator": self.adjudicator_client,
+            "fraud": self.fraud_client,
+        }.items():
+            cdk.CustomResource(
+                self,
+                f"M2mProvider-{key_}",
+                service_token=provider_cr.service_token,
+                properties={
+                    "Name": PROVIDER_NAMES[key_],
+                    "UserPoolId": self.user_pool.user_pool_id,
+                    "ClientId": client.user_pool_client_id,
+                    "DiscoveryUrl": discovery,
+                },
+            )
+
         # --- Budget alarm (email from env so it never lands in git) --------------
         email = os.environ.get("BUDGET_EMAIL")
         if email:
@@ -162,6 +251,26 @@ class SecurityStack(cdk.Stack):
             cdk.Acknowledgment(
                 id="AwsSolutions-COG8",
                 reason="Plus tier is a paid add-on; not used for the POC.",
+            ),
+        )
+
+        cdk.Validations.of(self).acknowledge(
+            cdk.Acknowledgment(
+                id="AwsSolutions-IAM4",
+                reason="CDK's AwsCustomResource Lambda (reads the M2M client secrets for the "
+                "AgentCore credential providers) uses AWSLambdaBasicExecutionRole; it is CDK's code.",
+            ),
+            cdk.Acknowledgment(
+                id="AwsSolutions-IAM5",
+                reason="The credential-provider custom resource may manage only AgentCore token-vault "
+                "OAuth2 providers and the secrets AgentCore Identity names "
+                "'bedrock-agentcore-identity!default/oauth2/<provider>' (the name is fixed by the "
+                "service, so the provider part is a wildcard); the CDK Provider framework's own "
+                "role may invoke its handler's versions.",
+            ),
+            cdk.Acknowledgment(
+                id="AwsSolutions-L1",
+                reason="The runtime of CDK's built-in AwsCustomResource Lambda is chosen by CDK.",
             ),
         )
 

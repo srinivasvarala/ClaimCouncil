@@ -1,12 +1,15 @@
-# Model IDs are config, not code. Verify availability in us-east-1 before use.
-# Tiering: cheap models for workers, Sonnet only for adjudication and eval judge.
+# Model IDs are config, not code. Verified in us-east-1 on 2026-12-20 by a real Converse call per profile.
+# The 5.5 family is listed but NOT enabled for this account (AccessDenied even for admin), so the
+# tiers use Haiku 4.5 and Sonnet 4.6. Switch back when 5.x access is granted.
+# Tiering: Haiku 4.5 for all workers, Sonnet 4.6 only for the Adjudicator and the eval judge.
+# Regional `us.*` profiles keep IAM simple.
 region: us-east-1
 models:
-  intake:       { id: "TBD-nova-lite",   note: "Amazon Nova Lite" }
-  coverage:     { id: "TBD-haiku",       note: "Claude Haiku" }
-  fraud:        { id: "TBD-nova-lite",   note: "Amazon Nova Lite" }
-  valuation:    { id: "TBD-nova-lite",   note: "Amazon Nova Lite" }
-  adjudicator:  { id: "TBD-sonnet",      note: "Claude Sonnet" }
-  comms:        { id: "TBD-haiku",       note: "Claude Haiku" }
-  judge:        { id: "TBD-sonnet",      note: "Claude Sonnet (evals only)" }
+  intake:       { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0",  note: "Claude Haiku 4.5" }
+  coverage:     { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0",  note: "Claude Haiku 4.5" }
+  fraud:        { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0",  note: "Claude Haiku 4.5" }
+  valuation:    { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0",  note: "Claude Haiku 4.5 (explanation only; code computes the payout)" }
+  adjudicator:  { id: "us.anthropic.claude-sonnet-4-6", note: "Claude Sonnet 4.6" }
+  comms:        { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0",  note: "Claude Haiku 4.5" }
+  judge:        { id: "us.anthropic.claude-sonnet-4-6", note: "Claude Sonnet 4.6 (evals only)" }
   embeddings:   { id: "amazon.titan-embed-text-v2:0" }

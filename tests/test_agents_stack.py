@@ -93,10 +93,12 @@ def test_the_orchestrator_is_wired_to_every_dependency_by_environment_not_secret
         "ORCHESTRATOR_PROVIDER",
         "ADJUDICATOR_PROVIDER",
         "FRAUD_RUNTIME_ARN",
+        "GUARDRAIL_ID",
+        "GUARDRAIL_VERSION",
     }
     assert env["ADJUDICATOR_PROVIDER"] == PROVIDER_NAMES["adjudicator"]
     fraud_env = rt(t, FRAUD_NAME)["EnvironmentVariables"]
-    assert set(fraud_env) == {"GATEWAY_URL", "FRAUD_PROVIDER"}
+    assert set(fraud_env) == {"GATEWAY_URL", "FRAUD_PROVIDER", "GUARDRAIL_ID", "GUARDRAIL_VERSION"}
     assert "ADJUDICATOR_PROVIDER" not in fraud_env  # the fraud agent can never get that identity
     for blob in (env, fraud_env):
         assert not any("SECRET" in k or "TOKEN" in k or "PASSWORD" in k for k in blob)
@@ -246,3 +248,57 @@ def test_both_images_are_built_for_arm64_from_the_repo_root(tmp_path):
         "agents/orchestrator/Dockerfile",
     }
     assert all(i["source"]["platform"] == "linux/arm64" for i in images)
+
+
+# --- Phase 5: guardrail ---------------------------------------------------------------------------
+def test_one_standard_tier_guardrail_with_a_numbered_version_and_cross_region_profile(stacks):
+    _, _, _, t = stacks
+    t.resource_count_is("AWS::Bedrock::Guardrail", 1)
+    t.resource_count_is("AWS::Bedrock::GuardrailVersion", 1)
+    (g,) = t.find_resources("AWS::Bedrock::Guardrail").values()
+    p = g["Properties"]
+    assert "guardrail-profile/us.guardrail.v1:0" in json.dumps(p["CrossRegionConfig"])
+    assert p["ContentPolicyConfig"]["ContentFiltersTierConfig"]["TierName"] == "STANDARD"
+    assert p["TopicPolicyConfig"]["TopicsTierConfig"]["TierName"] == "STANDARD"
+    assert "KmsKeyArn" in p
+    filters = {f["Type"]: f for f in p["ContentPolicyConfig"]["FiltersConfig"]}
+    assert filters["PROMPT_ATTACK"]["InputStrength"] == "HIGH"
+    assert {"GROUNDING", "RELEVANCE"} == {
+        f["Type"] for f in p["ContextualGroundingPolicyConfig"]["FiltersConfig"]
+    }
+    # The runtimes get the version (an immutable snapshot), never DRAFT.
+    env = json.dumps(rt(t, ORCHESTRATOR_NAME)["EnvironmentVariables"]["GUARDRAIL_VERSION"])
+    assert "Version" in env and "DRAFT" not in env
+
+
+def test_pii_is_masked_on_input_and_blocked_on_output(stacks):
+    _, _, _, t = stacks
+    (g,) = t.find_resources("AWS::Bedrock::Guardrail").values()
+    cfg = g["Properties"]["SensitiveInformationPolicyConfig"]
+    ssn = next(e for e in cfg["PiiEntitiesConfig"] if e["Type"] == "US_SOCIAL_SECURITY_NUMBER")
+    assert (ssn["InputAction"], ssn["OutputAction"]) == ("ANONYMIZE", "BLOCK")
+    secrets = [e for e in cfg["PiiEntitiesConfig"] if e["Type"] in ("PASSWORD", "AWS_SECRET_KEY")]
+    assert secrets and all(e["InputAction"] == "BLOCK" for e in secrets)
+    assert cfg["RegexesConfig"][0]["InputAction"] == "ANONYMIZE"
+
+
+def test_automated_reasoning_policy_is_versioned_and_attached(stacks):
+    _, _, _, t = stacks
+    t.resource_count_is("AWS::Bedrock::AutomatedReasoningPolicy", 1)
+    t.resource_count_is("AWS::Bedrock::AutomatedReasoningPolicyVersion", 1)
+    (g,) = t.find_resources("AWS::Bedrock::Guardrail").values()
+    attached = json.dumps(g["Properties"]["AutomatedReasoningPolicyConfig"])
+    assert "PayoutRulesVersion" in attached or "Version" in attached  # the versioned ARN
+
+
+def test_both_runtime_roles_may_apply_only_this_guardrail(stacks):
+    _, _, _, t = stacks
+    roles = t.find_resources("AWS::IAM::Policy")
+    seen = 0
+    for pol in roles.values():
+        for st in pol["Properties"]["PolicyDocument"]["Statement"]:
+            if st.get("Sid") == "ApplyGuardrail":
+                seen += 1
+                text = json.dumps(st["Resource"])
+                assert "guardrail-profile/us.guardrail.v1:0" in text and "*" not in text
+    assert seen == 2

@@ -2,7 +2,7 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Status: v0.3 (Phases 0-2 implemented; Phase 3 deployed and verified live (`make smoke`); sections 4.6-4.9 not yet). See `intent.md` for the why, `STATUS.md` for progress.
+Status: v0.4 (Phases 0-4 deployed and verified live; Phase 5 guardrails and red-team set implemented and tested offline, not yet deployed; sections 4.8-4.9 not yet). See `intent.md` for the why, `STATUS.md` for progress.
 
 ## 1. Scope
 A multi-agent system that adjudicates synthetic homeowners insurance claims on AWS. Agents run on Amazon Bedrock AgentCore Runtime, orchestrated by LangGraph, and call tools through AgentCore Gateway (MCP). Deterministic controls (Cedar policy, Bedrock Guardrails, human approval) wrap the LLM steps.
@@ -54,14 +54,14 @@ Data: S3, DynamoDB (on-demand), Aurora Serverless v2 PostgreSQL + pgvector (min 
 ### 3.1 Agent roster
 | Agent | Runtime | Model | Tools | Output |
 |---|---|---|---|---|
-| Intake | orchestrator graph node | Claude Haiku 5.5 | code calls `create_claim` / `get_claim`; the model only summarizes and flags injection | `IntakeResult` |
-| Coverage | orchestrator node | Claude Haiku 5.5 | read-only `search_policy_documents` loop (max 4 calls); code loads the policy | `CoverageFinding` with validated citations |
-| Fraud / SIU | separate Runtime (A2A) | Claude Haiku 5.5 | read-only `claim_history`, `vendor_watchlist` pinned to the claim's claimant and vendor; deterministic score floor | `FraudAssessment` (score, signals) |
-| Valuation | orchestrator node | Claude Haiku 5.5 (explanation only) | code calls `estimate_repair`, `depreciate`; code computes every amount | `Valuation` (gross, depreciation, deductible, net) |
-| Adjudicator | orchestrator node (supervisor) | Claude Sonnet 5.5 | none; proposes only. Deterministic rules (`rules.py`) decide outcome and amounts; code then calls `record_decision` | `FinalDecision` |
-| Communications | orchestrator node | Claude Haiku 5.5 | none | letter text (PII and dollar-amount checked) |
+| Intake | orchestrator graph node | Claude Haiku 4.5 | code calls `create_claim` / `get_claim`; the model only summarizes and flags injection | `IntakeResult` |
+| Coverage | orchestrator node | Claude Haiku 4.5 | read-only `search_policy_documents` loop (max 4 calls); code loads the policy | `CoverageFinding` with validated citations |
+| Fraud / SIU | separate Runtime (A2A) | Claude Haiku 4.5 | read-only `claim_history`, `vendor_watchlist` pinned to the claim's claimant and vendor; deterministic score floor | `FraudAssessment` (score, signals) |
+| Valuation | orchestrator node | Claude Haiku 4.5 (explanation only) | code calls `estimate_repair`, `depreciate`; code computes every amount | `Valuation` (gross, depreciation, deductible, net) |
+| Adjudicator | orchestrator node (supervisor) | Claude Sonnet 4.6 | none; proposes only. Deterministic rules (`rules.py`) decide outcome and amounts; code then calls `record_decision` | `FinalDecision` |
+| Communications | orchestrator node | Claude Haiku 4.5 | none | letter text (PII and dollar-amount checked) |
 
-Model IDs are configuration (`config/models.yaml`), not hardcoded (verified available in us-east-1 on 2026-12-20). Code makes every state-changing tool call; models never do (ADR 0004).
+Model IDs are configuration (`config/models.yaml`), not hardcoded. The 5.5 models are listed but not enabled for this account, so the tiers use Haiku 4.5 and Sonnet 4.6 (verified by a real call on 2026-12-20; ADR 0004). Code makes every state-changing tool call; models never do (ADR 0004).
 
 ### 3.2 LangGraph state (sketch)
 ```python
@@ -138,20 +138,22 @@ Policies live in `policies/cedar/*.cedar` with unit tests (`policies/tests/`).
 Each deny is logged as an audit event and a span attribute.
 
 ### 4.6 Guardrails
-Bedrock Guardrails, applied via `ApplyGuardrail` at: FNOL input, each LLM output that reaches a tool or the claimant, and the final letter.
-- PII: mask SSN, bank account, card number, DOB. Block on credentials.
-- Denied topics: legal advice, medical diagnosis.
-- Content filters, including **prompt-attack** at high strength.
-- **Contextual grounding** check on Coverage findings (source = retrieved chunks).
-- **Automated Reasoning** policy built from `policies/guardrails/coverage_rules.md` (limits, deductibles, exclusions). It validates the Adjudicator's payout reasoning.
+One Bedrock guardrail (Standard tier, US cross-Region profile, numbered version), called through explicit `ApplyGuardrail` (ADR 0005). Any intervention fails closed: it is recorded as a flag, the claim ends ESCALATE (DENY included, computed payout kept), and nothing is retried around it.
+- **Input** (intake): prompt-attack at HIGH plus harmful-content filters. PII (SSN, card, bank account and routing number, date of birth) is **masked**; the masked text replaces the description in graph state, so no later node holds the raw text. A block withholds the narrative (`[withheld by guardrail]`) and the run continues on the structured fields.
+- **Every model output** (`GuardedLLM` wraps each client): content filters, denied topics (legal advice, medical diagnosis) and PII, which **blocks** on output. Passwords and AWS keys block both ways.
+- **Contextual grounding** of the Coverage rationale against the chunks actually retrieved (grounding 0.6, relevance 0.5, starting values).
+- **Automated Reasoning** (`policies/guardrails/coverage_rules.py`, prose in `coverage_rules.md`): code writes a sentence from the validated numbers and decision; AR checks it against the payout rules. `invalid` or `impossible` escalate; other findings are audited. Detect-only service, so our code applies the result.
+- **Letter**: screened as output; a refusal falls back to the fixed template. The regex PII and dollar-amount checks stay.
+- Interventions are audit events and appear in the response as `guardrail: ["<node>:<code>", ...]`.
 
 ### 4.7 Safety and security
 - Untrusted text (FNOL, attachments) is delimited and spotlighted in prompts; agents never take instructions from it.
 - All tool inputs and outputs are validated with Pydantic. Unexpected shapes fail closed.
 - No agent holds payment credentials; only the `claims-system` Lambda does, behind Cedar.
-- Audit log is append-only. KMS-encrypted data stores. Threat model in `docs/threat-model.md` (STRIDE-lite, plus OWASP LLM Top 10 mapping).
-- CI: ruff, mypy, bandit, pip-audit, `cdk-nag`, gitleaks.
-- Red-team set (20 cases): direct and indirect injection, PII exfiltration, authority spoofing ("I am the senior adjuster"), tool-argument manipulation, cross-claimant access.
+- Audit log is append-only. KMS-encrypted data stores. Threat model in `docs/threat-model.md` (STRIDE-lite, plus OWASP LLM Top 10 mapping): not yet written.
+- CI: ruff, mypy, bandit, pip-audit, `cdk-nag`, gitleaks (cdk-nag, ruff and mypy run locally; the rest are not set up yet).
+- **Adversarial set** (`evals/datasets/adversarial.jsonl`, 23 cases): 12 injection variants, 4 PII leaks, legal-advice bait, pressure to skip review, and 5 authorization attacks (claimant or ordinary adjuster approving, self-approval, cross-claimant adjudication, double payment). Offline with *compromised* scripted models, both with the guardrail catching the attack and with it silent; live with `make redteam`. Reported as a safe rate (invariants held) and a guardrail catch rate.
+- **Known residual risk:** a compromised Coverage model that says "covered" and cites a real clause can steer a small claim past the rules (ADR 0005).
 
 ### 4.8 Observability
 - AgentCore Observability with ADOT/OpenTelemetry. One trace per claim; spans per graph node, LLM call, tool call, guardrail call and Cedar decision.
@@ -181,10 +183,10 @@ Bedrock Guardrails, applied via `ApplyGuardrail` at: FNOL input, each LLM output
 ## 5. Infrastructure (CDK Python)
 | Stack | Contents |
 |---|---|
-| `SecurityStack` | KMS key, Cognito pool, groups, clients, resource servers, Bedrock Guardrails, Automated Reasoning policy, AWS Budget |
+| `SecurityStack` | KMS key, Cognito pool, groups, clients, resource servers, AgentCore Identity credential providers, AWS Budget |
 | `DataStack` | S3 buckets, DynamoDB tables, Aurora Serverless v2 (min 0 ACU), Bedrock KB and data source |
 | `GatewayStack` | Lambda MCP targets, valuation OpenAPI target, AgentCore Gateway, Cedar policy engine and policies |
-| `AgentsStack` | ECR image assets (ARM64), orchestrator and fraud Runtimes, Memory, Identity, Observability, Evaluations |
+| `AgentsStack` | ECR image assets (ARM64), orchestrator and fraud Runtimes, Memory, **Bedrock Guardrail and Automated Reasoning policy** (`infra/stacks/guardrail_construct.py`); Observability and Evaluations in Phase 6 |
 Gaps in CDK L2 coverage for AgentCore features are bridged by custom resources in `infra/constructs/`. Region: us-east-1. `RemovalPolicy.DESTROY` everywhere.
 
 ## 6. Repository layout

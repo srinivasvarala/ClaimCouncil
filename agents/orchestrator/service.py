@@ -98,6 +98,7 @@ def _summary(graph: Any, cfg: Any, thread_id: str) -> dict[str, Any]:
         "halt": values.get("halt"),
         "review": review,
         "letter": values.get("letter"),
+        "guardrail": values.get("guardrail", []),
         "audit": values.get("audit", []),
     }
 

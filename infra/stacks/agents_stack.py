@@ -22,6 +22,7 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
 from aws_cdk import custom_resources as cr
 from constructs import Construct
+from stacks.guardrail_construct import Guardrail
 from stacks.security_stack import PROVIDER_NAMES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,6 +71,13 @@ class AgentsStack(cdk.Stack):
             encryption_key_arn=key.key_arn,
             description="Orchestrator graph checkpoints; no long-term extraction of claim text.",
         )
+
+        # --- Guardrail + Automated Reasoning policy (ADR 0005) -------------------------------
+        self.guardrail = Guardrail(self, "Guardrail", key=key)
+        guard_env = {
+            "GUARDRAIL_ID": self.guardrail.guardrail_id,
+            "GUARDRAIL_VERSION": self.guardrail.version,
+        }
 
         # --- Images -------------------------------------------------------------------------
         def image(cid: str, dockerfile: str) -> ecr_assets.DockerImageAsset:
@@ -206,11 +214,13 @@ class AgentsStack(cdk.Stack):
         fraud_image.repository.grant_pull(fraud_role)
         allow_models(fraud_role, "fraud")
         allow_providers(fraud_role, names["fraud"])
+        self.guardrail.grant_apply(fraud_role)
 
         orch_role = role("OrchestratorRole", ORCHESTRATOR_NAME)
         orch_image.repository.grant_pull(orch_role)
         allow_models(orch_role, "intake", "coverage", "valuation", "adjudicator", "comms")
         allow_providers(orch_role, names["orchestrator"], names["adjudicator"])
+        self.guardrail.grant_apply(orch_role)
         orch_role.add_to_policy(
             iam.PolicyStatement(
                 sid="Checkpoints",
@@ -331,7 +341,7 @@ class AgentsStack(cdk.Stack):
                 allowed_clients=[orchestrator_client.user_pool_client_id],
                 allowed_scopes=[A2A_SCOPE],
             ),
-            {"GATEWAY_URL": gateway_url, "FRAUD_PROVIDER": names["fraud"]},
+            {"GATEWAY_URL": gateway_url, "FRAUD_PROVIDER": names["fraud"], **guard_env},
             forward_authorization=False,
         )
         self.orchestrator_runtime = runtime(
@@ -350,6 +360,7 @@ class AgentsStack(cdk.Stack):
                 "ORCHESTRATOR_PROVIDER": names["orchestrator"],
                 "ADJUDICATOR_PROVIDER": names["adjudicator"],
                 "FRAUD_RUNTIME_ARN": self.fraud_runtime.attr_agent_runtime_arn,
+                **guard_env,
             },
             forward_authorization=True,
         )
@@ -358,6 +369,8 @@ class AgentsStack(cdk.Stack):
             self, "OrchestratorRuntimeArn", value=self.orchestrator_runtime.attr_agent_runtime_arn
         )
         cdk.CfnOutput(self, "FraudRuntimeArn", value=self.fraud_runtime.attr_agent_runtime_arn)
+        cdk.CfnOutput(self, "GuardrailId", value=self.guardrail.guardrail_id)
+        cdk.CfnOutput(self, "GuardrailVersion", value=self.guardrail.version)
         cdk.CfnOutput(self, "MemoryId", value=self.memory.attr_memory_id)
 
         cdk.Validations.of(self).acknowledge(

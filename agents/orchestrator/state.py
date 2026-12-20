@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypedDict
 
 from agents.shared.gateway import GatewayClient
+from agents.shared.guardrail import Guardrail, GuardrailIntervened
 from agents.shared.llm import LLM
 from agents.shared.schemas import AuditEvent, FinalDecision, FraudAssessment, FraudRequest
 
@@ -32,6 +33,9 @@ class ClaimState(TypedDict, total=False):
     needs_human: bool
     human_action: Literal["approve", "reject"] | None
     approval_id: str | None
+    guardrail: Annotated[
+        list[str], operator.add
+    ]  # "<node>:<code>" per intervention; any entry forces ESCALATE
     halt: str | None  # set when the run must stop; the reason is also audited
     outcome: str | None  # PAID, DENIED, REJECTED, PAYMENT_BLOCKED, HALTED, ...
     paid_amount: int | None
@@ -46,10 +50,17 @@ class Deps:
     commit: Callable[[FinalDecision], dict[str, Any]]  # ADJUDICATOR identity, record_decision only
     fraud: Callable[[FraudRequest], FraudAssessment]  # A2A call to the Fraud runtime
     search: Callable[[str, str], list[dict[str, Any]]]  # (query, policy state) -> KB hits
+    guard: Guardrail  # Bedrock Guardrails seam (ApplyGuardrail); every intervention fails closed
 
 
 def event(node: str, kind: str, **detail: str | int | float | bool | None) -> dict[str, Any]:  # noqa: PYI041
     return {"audit": [AuditEvent(node=node, kind=kind, detail=detail).model_dump()]}
+
+
+def flag(node: str, exc: Exception) -> dict[str, Any]:
+    """Record a guardrail intervention: the claim must end up ESCALATED (rules.decide)."""
+    code = exc.code if isinstance(exc, GuardrailIntervened) else "unknown"
+    return {"guardrail": [f"{node}:{code}"], **event(node, "guardrail_intervened", code=code)}
 
 
 def halt(node: str, reason: str) -> dict[str, Any]:
@@ -61,6 +72,8 @@ def why(exc: Exception) -> str:
     """A short, safe reason code for an exception (never the message: it may carry user data)."""
     from agents.shared.gateway import GatewayError, ToolDenied
 
+    if isinstance(exc, GuardrailIntervened):
+        return f"guardrail:{exc.code}"
     if isinstance(exc, GatewayError):
         r = exc.result
         return f"denied:{r.code}" if isinstance(r, ToolDenied) else "gateway_failure"

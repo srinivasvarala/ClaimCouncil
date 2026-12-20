@@ -1,6 +1,7 @@
 """A2A server for the Fraud agent (AgentCore Runtime, protocol A2A, port 9000)."""
 
 import asyncio
+import json
 import os
 from types import SimpleNamespace
 
@@ -11,8 +12,9 @@ from pydantic import ValidationError
 
 from agents.fraud.agent import FraudAgent
 from agents.shared.gateway import GatewayClient
+from agents.shared.guardrail import BedrockGuardrail, GuardrailIntervened
 from agents.shared.identity import GATEWAY_SCOPE, m2m_token_provider
-from agents.shared.llm import BedrockLLM
+from agents.shared.llm import BedrockLLM, GuardedLLM
 from agents.shared.schemas import FraudRequest
 
 
@@ -20,7 +22,7 @@ def build_agent() -> FraudAgent:
     gateway = GatewayClient(
         os.environ["GATEWAY_URL"], m2m_token_provider(os.environ["FRAUD_PROVIDER"], GATEWAY_SCOPE)
     )
-    return FraudAgent(BedrockLLM("fraud"), gateway)
+    return FraudAgent(GuardedLLM(BedrockLLM("fraud"), BedrockGuardrail()), gateway)
 
 
 class FraudExecutor(AgentExecutor):
@@ -41,6 +43,8 @@ class FraudExecutor(AgentExecutor):
             reply = result.model_dump_json()
         except ValidationError:
             reply = '{"error": "invalid_request"}'
+        except GuardrailIntervened as exc:
+            reply = json.dumps({"error": f"guardrail:{exc.code}"})
         except Exception as exc:  # noqa: BLE001 - never leak internals; the caller fails closed
             reply = f'{{"error": "{type(exc).__name__}"}}'
         await event_queue.enqueue_event(new_agent_text_message(reply))

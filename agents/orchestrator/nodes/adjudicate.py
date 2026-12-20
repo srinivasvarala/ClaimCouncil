@@ -6,7 +6,9 @@ import json
 from typing import Any
 
 from agents.orchestrator import rules
-from agents.orchestrator.state import ClaimState, Deps, event, why
+from agents.orchestrator.state import ClaimState, Deps, event, flag, why
+from agents.orchestrator.verify import QUERY, statement
+from agents.shared.guardrail import GuardrailIntervened
 from agents.shared.prompts import UNTRUSTED_RULE, spotlight
 from agents.shared.schemas import (
     AdjudicatorProposal,
@@ -53,14 +55,41 @@ def make_adjudicate(deps: Deps):
             f"Intake summary (derived from claimant text):\n{spotlight(str(intake.get('summary', '')))}\n"
             f"Intake flagged injection attempt: {bool(intake.get('injection_suspected'))}"
         )
-        events = []
+        events: list[dict[str, Any]] = []
+        flags: list[str] = list(state.get("guardrail") or [])
         proposal = None
         try:
             proposal = deps.llm("adjudicator").structured(AdjudicatorProposal, SYSTEM, user)
+        except GuardrailIntervened as exc:
+            blocked = flag("adjudicate", exc)
+            flags += blocked["guardrail"]
+            events += blocked["audit"]
         except Exception as exc:  # noqa: BLE001 - rules fail closed to ESCALATE without a proposal
             events += event("adjudicate", "fail_closed", reason=why(exc))["audit"]
 
-        final = rules.decide(claim, coverage, fraud, valuation, proposal)
+        final = rules.decide(claim, coverage, fraud, valuation, proposal, flags)
+
+        # Second opinion: Automated Reasoning checks a sentence WE wrote from validated numbers
+        # against the payout rules. A refutation (or a guardrail that cannot answer) escalates;
+        # inconclusive findings are only recorded.
+        said = statement(final, coverage, valuation)
+        new_flags: list[str] = []
+        if said is None:
+            events += event("adjudicate", "ar_skipped", reason="no_valuation")["audit"]
+        else:
+            try:
+                verdict = deps.guard.verify_decision(QUERY, said)
+                events += event("adjudicate", "ar_checked", finding=verdict.finding)["audit"]
+                if verdict.blocking:
+                    new_flags.append(f"adjudicate:ar_{verdict.finding}")
+            except GuardrailIntervened as exc:
+                blocked = flag("adjudicate", exc)
+                new_flags += blocked["guardrail"]
+                events += blocked["audit"]
+        if new_flags:
+            flags += new_flags
+            final = rules.decide(claim, coverage, fraud, valuation, proposal, flags)
+
         events += event(
             "adjudicate",
             "decided",
@@ -73,6 +102,7 @@ def make_adjudicate(deps: Deps):
             "proposal": proposal.model_dump() if proposal else None,
             "decision": final.model_dump(),
             "needs_human": final.needs_human,
+            "guardrail": [f for f in flags if f not in set(state.get("guardrail") or [])],
             "audit": events,
         }
 

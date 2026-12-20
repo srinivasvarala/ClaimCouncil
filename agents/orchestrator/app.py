@@ -19,16 +19,27 @@ from agents.orchestrator.state import Deps
 from agents.shared import config
 from agents.shared.a2a_client import make_fraud_client, runtime_url
 from agents.shared.gateway import GatewayClient
+from agents.shared.guardrail import BedrockGuardrail, Guardrail
 from agents.shared.identity import A2A_SCOPE, GATEWAY_SCOPE, m2m_token_provider
-from agents.shared.llm import LLM, BedrockLLM
+from agents.shared.llm import LLM, BedrockLLM, GuardedLLM
 from agents.shared.search import make_search
 
 app = BedrockAgentCoreApp()
 
 
 @cache
+def _guard() -> Guardrail:
+    return (
+        BedrockGuardrail()
+    )  # raises GuardrailUnavailable if not configured: the request fails closed
+
+
+@cache
 def _llm(role: str) -> LLM:
-    return BedrockLLM(role, max_tokens=2000 if role in ("adjudicator", "comms") else 1500)
+    # Every model call is screened: there is no path to an unguarded BedrockLLM.
+    return GuardedLLM(
+        BedrockLLM(role, max_tokens=2000 if role in ("adjudicator", "comms") else 1500), _guard()
+    )
 
 
 @cache
@@ -55,6 +66,7 @@ def _deps(user_token: str) -> Deps:
             runtime_url(os.environ["FRAUD_RUNTIME_ARN"], region), _orchestrator_token(A2A_SCOPE)
         ),
         search=make_search(kb, os.environ["KNOWLEDGE_BASE_ID"]),
+        guard=_guard(),
     )
 
 

@@ -4,7 +4,8 @@ Any failure means 'unknown', which the rules treat as maximal risk (escalate).""
 
 from typing import Any
 
-from agents.orchestrator.state import ClaimState, Deps, event, why
+from agents.orchestrator.state import ClaimState, Deps, event, flag, why
+from agents.shared.guardrail import GuardrailIntervened
 from agents.shared.schemas import ClaimView, FraudRequest, Policy
 
 
@@ -26,6 +27,8 @@ def make_fraud(deps: Deps):
         )
         try:
             assessment = deps.fraud(request)
+        except GuardrailIntervened as exc:  # unknown fraud is maximal risk; plus the flag
+            return {"fraud": None, **flag("fraud", exc)}
         except Exception as exc:  # noqa: BLE001 - fail closed
             return {"fraud": None, **event("fraud", "fail_closed", reason=why(exc))}
         return {

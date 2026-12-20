@@ -13,11 +13,15 @@ from urllib.parse import quote
 
 import httpx
 
+from agents.shared.guardrail import GuardrailIntervened
 from agents.shared.schemas import FraudAssessment, FraudRequest
 
 
 class FraudAgentError(Exception):
     pass
+
+
+GUARDRAIL_PREFIX = "guardrail:"
 
 
 def runtime_url(arn: str, region: str) -> str:
@@ -41,6 +45,9 @@ def parse_reply(body: dict[str, Any]) -> FraudAssessment:
             data = json.loads(text)
         except json.JSONDecodeError:
             continue
+        if isinstance(data, dict) and str(data.get("error", "")).startswith(GUARDRAIL_PREFIX):
+            # The Fraud runtime's guardrail refused. Not a FraudAgentError, so it is never retried.
+            raise GuardrailIntervened(str(data["error"])[len(GUARDRAIL_PREFIX) :][:60])
         if isinstance(data, dict) and "error" in data:
             raise FraudAgentError(f"fraud agent error: {data['error']}")
         return FraudAssessment.model_validate(data)

@@ -2,21 +2,30 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Last updated: 2026-12-20 (end of session 6; Phase 4 deployed, verified, committed and pushed)
+Last updated: 2026-12-20 (end of session 7; Phase 5 built, tested locally, committed and pushed; NOT deployed)
 
 ## Current phase
-**Phase 4 (agents) is complete: deployed, verified live and committed (1a435bd platform, d639fdc agents, b3b1e20 README and STATUS; all pushed to origin/main).** Live results after the code-review fixes were redeployed: `make smoke` 34/34 and `make demo` 5/5 scenarios with real models (`docs/results/demo.md`). Local gate: `make test` (ruff + 343 tests) and `make synth` (cdk-nag) clean; mypy clean on `agents mcp_servers policies scripts` except one old error in `scripts/aurora_setup.py:81`. Working tree clean except any doc edits made after the commits.
+**Phase 5 (guardrails and safety) is built and tested offline; nothing of it is deployed.** Phases 0-4 stay deployed and verified (commits through 7aae743, all on origin/main; `make smoke` 34/34, `make demo` 5/5 as of the last deploy, which predates Phase 5, so the demo file does not yet reflect C-1004 escalating).
 
-**Next: Phase 5 (guardrails and safety)**, see the plan below. Nothing blocks it; all five stacks are still deployed (no hourly charges; Aurora auto-pauses). Run `make destroy` when the work block ends (order: Agents, Gateway, KnowledgeBase, Data, Security; never yet exercised).
+Local gate this session: `ruff` clean; `pytest` 426 passed (was 343); `mypy agents mcp_servers policies scripts` clean except the old `scripts/aurora_setup.py:81`; `make synth` clean under cdk-nag with the new guardrail construct (CloudFormation validation warnings for the AR policy fixed). Phase 5 is committed and pushed to origin/main.
 
-## Next session: Phase 5 plan (guardrails and safety)
-Follow the CLAUDE.md working rules: research current AWS docs first, write `docs/adr/0005-...md`, show plan, resource list and cost, ask before deploying anything.
-1. Everything through b3b1e20 is pushed; `origin/main` is current.
-2. **Research (read-only)** Bedrock Guardrails in us-east-1: content filters, prompt-attack filter, PII filters, denied topics, contextual grounding, and **Automated Reasoning** (availability, cost, CDK L1 shape `CfnGuardrail`). Spec 4.6 and 4.7 are the requirements. Check whether `ApplyGuardrail` or attaching a guardrail to `ChatBedrockConverse` fits our `BedrockLLM` seam (`agents/shared/llm.py`).
-3. **Build** (local first, FakeLLM tests): a guardrail in CDK (SecurityStack or new), wired into `BedrockLLM` for every worker and the Adjudicator; input guardrail on FNOL text and output guardrail on letters; a guardrail intervention must fail closed (escalate), never retry around it; keep the existing spotlighting, Pydantic validation and PII check on letters as further layers.
-4. **Adversarial eval set** (`evals/datasets/`): injection variants (hidden instructions, role-play, tool-call smuggling, amount manipulation), PII leakage into letters, attempts to get the Adjudicator to approve or to pay without review. Offline cases use scripted models; live cases run through `make demo`-style script. New agent behavior needs an eval case.
-5. **Known gaps to consider**: an ESCALATE with payout 0 (valuation unavailable) can only be rejected (ADR 0004); `make eval` does not exist yet (Phase 6); the old secret events in the Security stack's CloudFormation history (ADR 0004 decision 11) end with `make destroy`.
-6. Update STATUS, spec, README, ADR; run `make test`, mypy, `make synth`; deploy only with the user's go-ahead (ask for `BUDGET_EMAIL` at deploy time).
+**Next: the owner's go-ahead for the Phase 5 deploy** (see "Next session" below), then `make demo` and `make redteam`, tune the guardrail from the results, commit. Run `make destroy` when the work block ends (order: Agents, Gateway, KnowledgeBase, Data, Security; never yet exercised).
+
+## Phase 5 work log (2026-12-20, session 7)
+Research, decisions, cost and the unverified list are in `docs/adr/0005-guardrails.md` (read it first). The owner chose: AR verifies the decision (not prose), Standard tier with the US cross-Region profile, input blocks withhold the text and continue, and any flag escalates DENY too.
+- `agents/shared/guardrail.py`: `Guardrail` protocol, `BedrockGuardrail` (explicit `ApplyGuardrail`; fails closed on every error, DRAFT version and missing config), `FakeGuardrail`, response parsing, `GuardrailIntervened`/`GuardrailUnavailable` (safe codes only).
+- `agents/shared/llm.py`: `GuardedLLM` screens every model answer; both runtimes hand out only guarded models (test enforces it). Interventions are never retried.
+- Graph: `Deps.guard`; `ClaimState.guardrail` (flags); intake screens and masks/withholds the narrative and stores only the screened text in `state["claim"]`; coverage adds a grounding check; fraud interventions travel over A2A as `guardrail:<code>` and are not retried; adjudicate runs the AR check on a code-written sentence (`agents/orchestrator/verify.py`); `rules.decide(..., flags)` forces ESCALATE (payout kept); comms falls back to the template. The service response carries `guardrail: [...]`.
+- CDK: `infra/stacks/guardrail_construct.py` (guardrail, numbered version whose logical id hashes the config, AR policy and version) used by `AgentsStack`; `GUARDRAIL_ID`/`GUARDRAIL_VERSION` env on both runtimes; `bedrock:ApplyGuardrail` on the guardrail and profile ARNs plus a Bedrock-only `kms:Decrypt` on both roles. AR policy in `policies/guardrails/coverage_rules.py` (+ `.md`); a test evaluates every AR rule against `rules.decide` over 720 situations.
+- Evals: `evals/datasets/adversarial.jsonl` (23 cases), `evals/adversarial_eval.py` (shared grader), `evals/tests/test_adversarial.py` (compromised scripted models, guardrail catching and missing), `scripts/redteam.py` + `make redteam` (live, temp users, cleans up). C-1004 in `agents_seed.jsonl` now expects ESCALATE with payout 0 and a reject on resume (`resume_approves`, `guardrail_flagged` check); `scripts/demo.py` follows.
+- Docs: ADR 0005, spec 3.1/4.6/4.7/5, README, CLAUDE.md.
+- Code-review fixes (same session): long outputs are screened in chunks; an AR-only intervention is advisory; the guardrail version hash covers every behaviour-affecting setting; `comms:` flags are exempt from the escalate invariant. Known limit left open: the claims table keeps the claimant's raw text (ADR 0005).
+
+## Next session: deploy and measure Phase 5
+1. Ask the user for the go-ahead (cost estimate in ADR 0005: about $2-3 in total, no hourly charge). `! aws sso login --profile claimcouncil`, then probe Haiku 4.5 and Sonnet 4.6 with a tiny converse call.
+2. Ask for `BUDGET_EMAIL` (shell only, never stored) and run `npx cdk deploy ClaimCouncil-Agents --exclusively --require-approval never` (Docker must be running). Expect to debug the first deploy: the unverified items at the end of ADR 0005 (AR expression syntax, KMS) are the likely failures.
+3. `make smoke`, `make demo` (C-1004 should now be ESCALATE then REJECTED), `make redteam`. Tune thresholds from false positives and record the live results at the end of ADR 0005 and in `docs/results/`.
+4. Commit (run `make test` first). Known gaps: an ESCALATE with payout 0 can only be rejected; a compromised Coverage model can steer small claims (ADR 0005); `make eval`, the threat-model doc, CI (bandit, pip-audit, gitleaks) and `make verify-teardown` are still to do.
 
 ## Done
 - GitHub repo is public and named `ClaimCouncil` (display name ClaimCouncil; AWS stack/table names and the `project=claimcouncil` tag intentionally keep the lowercase name, because renaming them would force a destroy and redeploy).
@@ -66,7 +75,7 @@ Research and decisions are in `docs/adr/0004-agents-runtime-memory-identity.md` 
 
 ### Deploy notes (done)
 Deployed Security, Gateway and Agents; `BUDGET_EMAIL` was supplied at deploy time only. Live results and the problems found by deploying are at the end of ADR 0004. Models in use: Haiku 4.5 (workers) and Sonnet 4.6 (Adjudicator, judge): the 5.5 family is listed but not enabled for this account.
-Later phases: 5 guardrails and safety, 6 observability and evals, 7 UI and polish.
+Later phases: 6 observability and evals, 7 UI and polish.
 
 Other pending items: implement `make verify-teardown`; **`make destroy` has never been run, test it in a throwaway moment before relying on it** (order: Gateway, KnowledgeBase, Data, Security; the Cohere agreement and CDKToolkit stay); add gitleaks to CI and pre-commit. Git: everything through Phase 4 is committed and pushed to origin/main (run `make test` before committing; `tests/test_no_secrets.py` guards against ARNs and keys). `/security-review` failed because `origin/HEAD` is not set locally: run `git remote set-head origin -a` first.
 
@@ -80,7 +89,7 @@ Other pending items: implement `make verify-teardown`; **`make destroy` has neve
 - cdk-nag 3.x: packs register via `Validations.of(app).add_plugins(...)`; suppress with `cdk.Validations.of(x).acknowledge(cdk.Acknowledgment(id=..., reason=...))`. `make synth` errors with "no stacks" only if no stack is defined. `cdk bootstrap` must run outside the project dir.
 - macOS `sed -i` needs `sed -i ''`; prefer small Python edits. Ruff is strict (unsafe fixes OK: `uv run ruff check --fix --unsafe-fixes .`).
 - Do not deploy, seed, or call paid Bedrock without the user's go-ahead (CLAUDE.md). The user prefers: show synth/resource list and cost, then ask.
-- Test suite: `uv run pytest -q` (343 tests, all local, no AWS; `make smoke` is the live one; moto for DynamoDB, cedarpy for Cedar). `make synth` builds the Lambda layer with `uv` (needs network, no Docker); `rm -rf cdk.out` to force a rebuild.
+- Test suite: `uv run pytest -q` (426 tests, all local, no AWS; `make smoke` is the live one; moto for DynamoDB, cedarpy for Cedar). `make synth` builds the Lambda layer with `uv` (needs network, no Docker); `rm -rf cdk.out` to force a rebuild.
 - `cdk diff` is not purely local: it uploads the template to the bootstrap bucket and creates/deletes a CloudFormation change set. With a placeholder `BUDGET_EMAIL` it shows a spurious Budget replacement, and its output contains the deployed email, so never paste that output into repo files. Docs of record: `docs/intent.md`, `docs/spec.md`, ADRs in `docs/adr/`, results in `docs/results/`.
 
 ## Blockers
@@ -88,6 +97,7 @@ Other pending items: implement `make verify-teardown`; **`make destroy` has neve
 - Node v25.8 is not a jsii-supported version (warning silenced in Makefile/cdk.json). Switch to Node 24 LTS if odd CDK errors appear.
 
 ## Live AWS resources
+**Session 7 (Phase 5) created and changed nothing in AWS** (no deploy, no seed, no paid Bedrock call, no live script run). The list below is the same as at the end of session 6; the guardrail and AR policy will be new resources in `ClaimCouncil-Agents` once deployed.
 - `ClaimCouncil-Agents` stack (us-east-1, deployed 2026-12-20): AgentCore Runtimes `claimcouncil_orchestrator` (HTTP) and `claimcouncil_fraud` (A2A), AgentCore Memory `claimcouncil_memory`, 2 IAM roles, 2 log-retention custom resources (3-day logs), 2 ARM64 images in the CDK bootstrap ECR repo. ARNs and ids are in the stack outputs. No hourly charges. The Security stack creates 3 AgentCore Identity credential providers (`*-m2m`) through a custom-resource Lambda that reads the secrets from Cognito itself, so they never appear in CloudFormation properties or events (secrets exposed before 2026-12-20's fix stay in old events until `make destroy`). The Gateway stack now has 8 policies including P8 and the `record_approval` tool. Local images `claimcouncil-*:local` exist on the dev machine only.
 - `ClaimCouncil-Gateway` stack (us-east-1, deployed 2026-12-20): AgentCore Gateway `claimcouncil-gateway` (id and URL in the stack outputs), policy engine `claimcouncil_engine` with 6 policies, 4 targets, 5 Lambdas (arm64, 3-day logs), 1 Lambda layer, 1 IAM-auth function URL. No hourly charges (per-request only). The Data/Security stacks were also updated (new exports only; Budget unchanged, email taken from the deployed stack, not stored).
 - `ClaimCouncil-KnowledgeBase` stack (us-east-1): Bedrock KB `claimcouncil-policy-kb`, data source `policy-docs-clauses`, service role. Vector rows live in the Aurora table and disappear with the cluster. Also: Cohere Rerank 3.5 Marketplace agreement on the account (usage-based; no charge unless used; not removed by `make destroy`).
@@ -112,5 +122,5 @@ Other pending items: implement `make verify-teardown`; **`make destroy` has neve
 
 ## Open questions
 0. Request access to the Claude 5.5 models for this account (currently AccessDenied); then set them in `config/models.yaml` and redeploy Agents.
-1. **Automated Reasoning guardrails:** availability and cost in us-east-1.
+1. ~~Automated Reasoning guardrails: availability and cost in us-east-1.~~ Answered in ADR 0005: available in us-east-1, $0.17 per 1,000 text units per policy, needs the US cross-Region guardrail profile; live behaviour still to measure.
 2. **Bedrock KB behavior on a paused Aurora cluster** (Phase 2 test). Fallbacks: warm-up call before KB operations, or min 0.5 ACU during short sessions.

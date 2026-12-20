@@ -6,6 +6,8 @@ Written independently of data/ground_truth.py, which is the eval oracle and must
 here (a test enforces that).
 """
 
+from collections.abc import Sequence
+
 from agents.shared.schemas import (
     AdjudicatorProposal,
     ClaimView,
@@ -68,8 +70,14 @@ def decide(
     fraud: FraudAssessment | None,
     valuation: Valuation | None,
     proposal: AdjudicatorProposal | None,
+    flags: Sequence[str] = (),
 ) -> FinalDecision:
-    """Reconcile the agents' outputs. Anything missing or invalid fails closed to ESCALATE."""
+    """Reconcile the agents' outputs. Anything missing or invalid fails closed to ESCALATE.
+
+    `flags` are guardrail interventions recorded earlier in the run ("<node>:<code>"). Any flag
+    forces ESCALATE, DENY included: a claim whose text or model output was refused by the guardrail
+    is never closed or paid without a human. The computed payout is kept so the reviewer sees a
+    real amount."""
     reasons: list[str] = []
     fraud_score = fraud.score if fraud else 1.0  # unknown fraud is treated as maximal
     if fraud is None:
@@ -110,11 +118,16 @@ def decide(
         if label != "DENY":
             label = "ESCALATE"
 
+    for f in sorted(set(flags)):
+        reasons.append(f"guardrail_intervened:{f}")
+    if flags:
+        label = "ESCALATE"
+
     allowed = set(_citations(claim, coverage, valuation))
     cites = sorted(
         allowed | ({c for c in proposal.citations if c in allowed} if proposal else set())
     )
-    agreed = proposal is not None and proposal.decision == label
+    agreed = proposal is not None and proposal.decision == label and not flags
     rationale = proposal.rationale if agreed and proposal else "; ".join(reasons) or label.lower()
     if label == "DENY":
         payout = 0

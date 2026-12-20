@@ -15,6 +15,7 @@ from agents.orchestrator.commit import make_committer
 from agents.orchestrator.nodes.valuation import Explanation
 from agents.orchestrator.state import Deps
 from agents.shared import gateway as gw
+from agents.shared.guardrail import FakeGuardrail, Guardrail
 from agents.shared.llm import FakeLLM
 from agents.shared.schemas import (
     AdjudicatorProposal,
@@ -235,7 +236,9 @@ class Agents:
         proposal: AdjudicatorProposal | Exception | None = None,
         fraud: FraudAssessment | Exception | None = None,
         coverage: CoverageFinding | Exception | None = None,
+        guard: Guardrail | None = None,
     ) -> None:
+        self.guard: Guardrail = guard or FakeGuardrail()
         cov, fr, _ = perfect_inputs(claim)
         exp = DATA["expected"][claim.claim_id]
         self.claim = claim
@@ -294,6 +297,7 @@ def make_deps(agents: Agents, user: dict[str, Any]) -> tuple[Deps, LocalGateway,
         commit=make_committer(adj),
         fraud=agents.fraud,
         search=corpus_search,
+        guard=agents.guard,
     )
     return deps, orch, adj
 

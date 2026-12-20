@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from agents.fraud import signals
 from agents.shared import gateway as gw
 from agents.shared.gateway import GatewayClient
+from agents.shared.guardrail import GuardrailIntervened
 from agents.shared.llm import LLM, Tool
 from agents.shared.prompts import UNTRUSTED_RULE, spotlight
 from agents.shared.schemas import FraudAssessment, FraudRequest
@@ -66,6 +67,8 @@ class FraudAgent:
             llm_view: FraudAssessment | None = self.llm.with_tools(
                 FraudAssessment, SYSTEM, user, tools, max_calls=3
             )
+        except GuardrailIntervened:
+            raise  # never fall back around the guardrail: the caller escalates
         except Exception:  # noqa: BLE001 - the deterministic floor still stands
             llm_view = None
 

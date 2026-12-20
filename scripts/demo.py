@@ -21,7 +21,7 @@ from pathlib import Path
 import boto3
 
 from agents.shared.a2a_client import runtime_url
-from evals.agents_eval import grade, load_cases
+from evals.agents_eval import grade, load_cases, resume_approves
 from scripts.seed import TABLES
 
 _region = boto3.session.Session().region_name or os.environ.get("AWS_REGION")
@@ -127,7 +127,11 @@ def main() -> int:
                 final = invoke(
                     arn,
                     senior["token"],
-                    {"action": "resume", "thread_id": first["thread_id"], "approve": True},
+                    {
+                        "action": "resume",
+                        "thread_id": first["thread_id"],
+                        "approve": resume_approves(case),
+                    },
                     f"demo-review-{cid}-{secrets.token_hex(12)}",  # a session belongs to one user
                 )
             bad = grade(case, first, final)

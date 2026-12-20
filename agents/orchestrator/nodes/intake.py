@@ -7,9 +7,10 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from agents.orchestrator.state import ClaimState, Deps, event, halt, why
+from agents.orchestrator.state import ClaimState, Deps, event, flag, halt, why
 from agents.shared import gateway as gw
 from agents.shared.gateway import GatewayError
+from agents.shared.guardrail import WITHHELD, GuardrailIntervened
 from agents.shared.llm import LLMOutputError
 from agents.shared.prompts import UNTRUSTED_RULE, spotlight
 from agents.shared.schemas import ClaimView, FnolInput, IntakeResult, Policy
@@ -51,9 +52,29 @@ def make_intake(deps: Deps):
             "intake": None,
             **event("intake", "ok", claim_id=claim.claim_id, status=claim.status),
         }
+        # Input guardrail (prompt attacks, harmful content, PII masking). The text every model sees
+        # from here on is `narrative`: masked, or withheld if the guardrail blocked it. A block does
+        # not stop the run (structured fields still allow a computed payout) but forces ESCALATE.
+        narrative = claim.description
+        try:
+            screened = deps.guard.screen_input(claim.description)
+            narrative = screened.text
+            if screened.masked:
+                update["audit"] += event("intake", "narrative_masked")["audit"]
+        except GuardrailIntervened as exc:
+            narrative = WITHHELD
+            blocked = flag("intake", exc)
+            update["guardrail"] = blocked["guardrail"]
+            update["audit"] += blocked["audit"]
+        # Every later node reads the description from state, so replacing it here means no node can
+        # reach the raw text (and the checkpoint holds the screened form only).
+        update["claim"] = {**update["claim"], "description": narrative}
+        if narrative == WITHHELD:
+            return update  # nothing for the model to read
+
         user = (
             f"Cause of loss on the form: {claim.loss_type}\nProperty: {claim.property_type}\n"
-            f"Narrative:\n{spotlight(claim.description)}"
+            f"Narrative:\n{spotlight(narrative)}"
         )
         try:
             result = deps.llm("intake").structured(IntakeResult, SYSTEM, user)
@@ -62,6 +83,10 @@ def make_intake(deps: Deps):
             update["audit"] += event(
                 "intake", "read", injection_suspected=result.injection_suspected, **note
             )["audit"]
+        except GuardrailIntervened as exc:
+            blocked = flag("intake", exc)
+            update["guardrail"] = blocked["guardrail"]
+            update["audit"] += blocked["audit"]
         except (LLMOutputError, Exception) as exc:  # noqa: BLE001 - advisory step: log and go on
             update["audit"] += event("intake", "fail_closed", reason=why(exc))["audit"]
         return update

@@ -7,8 +7,9 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from agents.orchestrator import rules
-from agents.orchestrator.state import ClaimState, Deps, event, why
+from agents.orchestrator.state import ClaimState, Deps, event, flag, why
 from agents.shared import gateway as gw
+from agents.shared.guardrail import GuardrailIntervened
 from agents.shared.schemas import ClaimView, Policy
 
 
@@ -54,19 +55,23 @@ def make_valuation(deps: Deps):
             f"Claimed {val.gross}, depreciation {val.depreciation}, policy limit {val.limit}, "
             f"deductible {val.deductible}, payout before any coverage cap {val.net}."
         )
+        flagged: dict[str, Any] = {}
         try:
             val = val.model_copy(
                 update={
                     "explanation": deps.llm("valuation").structured(Explanation, SYSTEM, text).text
                 }
             )
+        except GuardrailIntervened as exc:  # the numbers are code's; the template text stands
+            flagged = flag("valuation", exc)
+            val = val.model_copy(update={"explanation": text})
         except Exception:  # noqa: BLE001 - cosmetic step
             val = val.model_copy(update={"explanation": text})
+        ok = event("valuation", "ok", gross=val.gross, net=val.net, limit_applied=val.limit_applied)
         return {
             "valuation": val.model_dump(),
-            **event(
-                "valuation", "ok", gross=val.gross, net=val.net, limit_applied=val.limit_applied
-            ),
+            **({"guardrail": flagged["guardrail"]} if flagged else {}),
+            "audit": [*flagged.get("audit", []), *ok["audit"]],
         }
 
     return valuation

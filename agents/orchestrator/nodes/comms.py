@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from agents.orchestrator.state import ClaimState, Deps, event, why
+from agents.shared.guardrail import GuardrailIntervened
 from agents.shared.schemas import ClaimView, FinalDecision, Letter, Valuation
 
 SYSTEM = (
@@ -73,6 +74,14 @@ def make_comms(deps: Deps):
             if _acceptable(letter, allowed):
                 return {"letter": letter.model_dump(), **event("comms", "ok")}
             reason = "letter_failed_check"
+        except GuardrailIntervened as exc:
+            # The decision is already recorded, so the letter cannot escalate; it falls back to the
+            # fixed template (never retried) and the intervention is audited.
+            return {
+                "letter": _template(claim, state, d).model_dump(),
+                "guardrail": [f"comms:{exc.code}"],
+                **event("comms", "guardrail_intervened", code=exc.code),
+            }
         except Exception as exc:  # noqa: BLE001 - fall back to the template
             reason = why(exc)
         return {

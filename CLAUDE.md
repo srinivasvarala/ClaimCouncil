@@ -20,7 +20,7 @@ Governed multi-agent insurance claims adjudication on Amazon Bedrock AgentCore +
 `infra/` CDK app · `agents/{orchestrator,fraud,shared}` · `mcp_servers/` · `policies/` (cedar + tests, guardrail rules) · `data/` synthetic data · `evals/` · `ui/` · `docs/`
 
 ## Commands (Makefile, once created)
-`make test` · `make synth` · `make data` · `make corpus` · `make seed` (dry run; `APPLY=1` writes) · `make deploy` · `make destroy` (never yet exercised) · `make bootstrap` (already done). Scripts: `scripts/warmup.py`, `scripts/ingest.py [--reset]`, `scripts/aurora_setup.py`; eval: `uv run python -m evals.retrieval_eval`. Not implemented yet: `make eval`, `make ui`, `make verify-teardown`.
+`make test` · `make synth` · `make data` · `make corpus` · `make seed` (dry run; `APPLY=1` writes) · `make smoke` (live gateway auth matrix; creates and deletes temp Cognito users, costs under a cent) · `make deploy` · `make destroy` (never yet exercised) · `make bootstrap` (already done). Scripts: `scripts/warmup.py`, `scripts/ingest.py [--reset]`, `scripts/aurora_setup.py`; eval: `uv run python -m evals.retrieval_eval`. Tool Lambdas live in `mcp_servers/`, Cedar in `policies/cedar/` (one statement per file, tested with cedarpy). Not implemented yet: `make eval`, `make ui`, `make verify-teardown`.
 
 ## Conventions
 - **Cost first.** No NAT gateway, no OpenSearch Serverless, no always-on compute. Prefer scale-to-zero or pay-per-use. Log retention 3 days. Ask before adding anything with an hourly charge.

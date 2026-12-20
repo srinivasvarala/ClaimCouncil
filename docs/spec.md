@@ -2,7 +2,7 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Status: v0.2 (Phases 0-2 implemented; sections 4.3-4.9 not yet). See `intent.md` for the why, `STATUS.md` for progress.
+Status: v0.3 (Phases 0-2 implemented; Phase 3 deployed and verified live (`make smoke`); sections 4.6-4.9 not yet). See `intent.md` for the why, `STATUS.md` for progress.
 
 ## 1. Scope
 A multi-agent system that adjudicates synthetic homeowners insurance claims on AWS. Agents run on Amazon Bedrock AgentCore Runtime, orchestrated by LangGraph, and call tools through AgentCore Gateway (MCP). Deterministic controls (Cedar policy, Bedrock Guardrails, human approval) wrap the LLM steps.
@@ -110,27 +110,28 @@ Checkpointer: AgentCore Memory (fallback: DynamoDB saver).
 ### 4.3 MCP servers
 | Server (Gateway target) | Type | Tools |
 |---|---|---|
-| `claims-system` | Lambda | `create_claim`, `get_claim`, `update_claim`, `issue_payment` |
+| `claims-system` | Lambda | `create_claim`, `get_claim`, `update_claim` (NEW/UNDER_REVIEW/CLOSED only), `record_decision` (adjudicator identity only), `issue_payment` |
 | `policy-admin` | Lambda | `get_policy`, `list_endorsements` |
 | `fraud-signals` | Lambda | `claim_history`, `vendor_watchlist` |
 | `valuation` | OpenAPI (Lambda URL) | `estimate_repair`, `depreciate` |
 | `claims-docs` | local stdio (dev only) | `search_scenarios`, `read_adr` |
 
-Gateway: Cognito M2M inbound auth, semantic tool search on, Cedar policy engine attached. Client: `langchain-mcp-adapters`.
+Gateway: Cognito M2M inbound auth, semantic tool search on, Cedar policy engine attached (`ENFORCE`), a REQUEST interceptor that verifies the end user's token and injects `acting_user` (ADR 0003). Client: `langchain-mcp-adapters`. Tool schemas are generated from the Pydantic models in `mcp_servers/common/models.py` (`mcp_servers/tool_schemas.py`). Every write and every denial is appended to the audit table.
 
 ### 4.4 Authentication and authorization
 - **Users:** Cognito user pool with groups `claimant`, `adjuster`, `senior_adjuster`, `siu`. The Runtime uses a JWT inbound authorizer. The `sub` and `cognito:groups` claims flow into graph state and tool calls.
 - **Agents:** AgentCore Identity workload identity per agent. Orchestrator → Gateway and Orchestrator → Fraud use OAuth client-credentials (separate Cognito resource server and scopes). Each Runtime has its own least-privilege IAM role.
-- **Rule:** user identity is propagated, never replaced by agent identity, so Cedar can check both `principal` (agent) and `context.user`.
+- **Rule:** user identity is propagated, never replaced by agent identity. The orchestrator forwards the user's access token in `X-User-Token`; the gateway interceptor verifies it and injects `acting_user` into the tool arguments. Cedar checks `principal` (the agent's client) and `context.input.acting_user`; the Lambdas check ownership against stored data (ADR 0003).
 
 ### 4.5 Policy enforcement (Cedar via AgentCore Policy)
 Policies live in `policies/cedar/*.cedar` with unit tests (`policies/tests/`).
 | Policy | Intent |
 |---|---|
-| P1 | `issue_payment` permitted only if `amount <= 5000 && fraud_score < 0.7`, or the context has a valid `senior_adjuster` approval. |
-| P2 | `get_claim` permitted for a claimant only when `claim.claimant_sub == context.user.sub`. |
+| P1 | `issue_payment` permitted only for the orchestrator with a verified user, and only if `amount <= 5000 && fraud_score < 0.7`, or an `approval_id` is supplied. The Lambda re-checks the stored fraud score and the stored `senior_adjuster` approval record. |
+| P2 | Claim and policy tools permitted only for the orchestrator with `acting_user` present. Cedar cannot read the database, so the Lambda enforces `claim.claimant_sub == acting_user.sub` (staff excepted). |
 | P3 | `claim_history` and `vendor_watchlist` permitted only for the fraud-agent principal. |
 | P4 | `update_claim` status `PAID` forbidden except via `issue_payment`. |
+| P7 | `record_decision` (decision, payout, fraud score: the values `issue_payment` trusts) permitted only for the adjudicator service identity, never the orchestrator's LLM tool-loop identity. |
 | P5 | Default deny. |
 Each deny is logged as an audit event and a span attribute.
 

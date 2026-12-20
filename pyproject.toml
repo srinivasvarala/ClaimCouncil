@@ -13,7 +13,19 @@ dependencies = [
 [dependency-groups]
 infra = ["aws-cdk-lib", "constructs", "cdk-nag"]
 agents = ["langgraph", "langchain-aws", "langchain-mcp-adapters", "bedrock-agentcore"]
-dev = ["pytest", "ruff", "mypy", "bandit", "pip-audit", "boto3-stubs[essential]"]
+dev = [
+    "pytest",
+    "ruff",
+    "mypy",
+    "bandit",
+    "pip-audit",
+    "boto3-stubs[essential]",
+    "cedarpy>=4.12.2",
+    "moto[dynamodb]>=5.2.7",
+    "pyjwt[crypto]>=2.15.1",
+    "pyyaml>=6.0.5",
+    "types-pyyaml>=6.0.12.20261220",
+]
 
 [tool.uv]
 default-groups = ["infra", "agents", "dev"]

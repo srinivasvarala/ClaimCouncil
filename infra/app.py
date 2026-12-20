@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import aws_cdk as cdk
 from cdk_nag import AwsSolutionsChecks
 from stacks.data_stack import DataStack
+from stacks.gateway_stack import GatewayStack
 from stacks.knowledge_base_stack import KnowledgeBaseStack
 from stacks.security_stack import SecurityStack
 
@@ -28,6 +29,22 @@ KnowledgeBaseStack(
     db_secret_arn=data.cluster.secret.secret_arn,
     docs_bucket=data.policy_docs,
     key=security.key,
+)
+GatewayStack(
+    app,
+    "ClaimCouncil-Gateway",
+    env=env,
+    key=security.key,
+    user_pool=security.user_pool,
+    ui_client=security.ui_client,
+    orchestrator_client=security.orchestrator_client,
+    fraud_client=security.fraud_client,
+    adjudicator_client=security.adjudicator_client,
+    claims=data.claims,
+    policies=data.policies,
+    payments=data.payments,
+    audit_log=data.audit_log,
+    watchlist=data.watchlist,
 )
 
 cdk.Tags.of(app).add("project", "claimcouncil")

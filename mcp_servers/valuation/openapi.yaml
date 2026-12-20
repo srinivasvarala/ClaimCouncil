@@ -1,0 +1,61 @@
+openapi: 3.0.3
+info:
+  title: ClaimCouncil valuation
+  version: "1.0"
+servers:
+  - url: "{{FUNCTION_URL}}"
+paths:
+  /estimate_repair:
+    post:
+      operationId: estimate_repair
+      description: Estimate repair cost for a loss and flag amounts outside the typical range.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [loss_type, property_type, claimed_amount]
+              properties:
+                loss_type: {type: string, description: "water_sudden, water_gradual, flood, wind_hail, fire, theft, vandalism, earthquake or sewer_backup"}
+                property_type: {type: string, description: "dwelling, contents or jewelry"}
+                claimed_amount: {type: integer, description: "Claimed amount in whole USD"}
+      responses:
+        "200":
+          description: Estimate
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  estimated_cost: {type: integer}
+                  typical_low: {type: integer}
+                  typical_high: {type: integer}
+                  within_typical_range: {type: boolean}
+  /depreciate:
+    post:
+      operationId: depreciate
+      description: Depreciate a contents item by age (5 percent per year, capped at 50 percent) unless the policy has replacement-cost cover.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [property_type, amount, item_age_years]
+              properties:
+                property_type: {type: string, description: "dwelling, contents or jewelry"}
+                amount: {type: integer, description: "Amount in whole USD"}
+                item_age_years: {type: integer}
+                replacement_cost_endorsement: {type: boolean}
+      responses:
+        "200":
+          description: Depreciation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  depreciation_pct: {type: number}
+                  depreciation_amount: {type: integer}
+                  depreciated_value: {type: integer}

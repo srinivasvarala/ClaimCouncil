@@ -88,7 +88,8 @@ class SecurityStack(cdk.Stack):
             "UiClient",
             user_pool_client_name="claimcouncil-ui",
             generate_secret=False,
-            auth_flows=cognito.AuthFlow(user_srp=True),
+            # admin_user_password is IAM-gated (AdminInitiateAuth); used only by scripts/gateway_smoke.py.
+            auth_flows=cognito.AuthFlow(user_srp=True, admin_user_password=True),
             o_auth=cognito.OAuthSettings(
                 flows=cognito.OAuthFlows(authorization_code_grant=True),
                 scopes=[cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
@@ -105,6 +106,12 @@ class SecurityStack(cdk.Stack):
                 cognito.OAuthScope.resource_server(self.resource_server, invoke_gateway),
                 cognito.OAuthScope.resource_server(self.resource_server, invoke_a2a),
             ],
+        )
+        # Decision writer: used only by deterministic adjudication code, never in an LLM tool loop.
+        self.adjudicator_client = self._m2m_client(
+            "AdjudicatorClient",
+            "claimcouncil-adjudicator-m2m",
+            [cognito.OAuthScope.resource_server(self.resource_server, invoke_gateway)],
         )
         self.fraud_client = self._m2m_client(
             "FraudClient",

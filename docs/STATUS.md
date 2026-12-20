@@ -1,4 +1,6 @@
-# STATUS
+# STATUS: ClaimCouncil
+
+_Governed Multi-Agent Claims Adjudication on AWS_
 
 Last updated: 2026-12-20 (end of session 4; Phase 3 starts in a new session)
 
@@ -6,6 +8,7 @@ Last updated: 2026-12-20 (end of session 4; Phase 3 starts in a new session)
 **Phase 2 (Hybrid RAG) complete. Next: Phase 3 (MCP tools, AgentCore Gateway, Cedar policy).**
 
 ## Done
+- GitHub repo is public and named `ClaimCouncil` (display name ClaimCouncil; AWS stack/table names and the `project=claimcouncil` tag intentionally keep the lowercase name, because renaming them would force a destroy and redeploy).
 - Decision: GitHub repo is **public**. Never commit keys, account IDs, ARNs with account numbers, or `.env`. Add gitleaks to CI and a pre-commit check before the first push.
 - CDK bootstrapped in the account (us-east-1)
 - Use case chosen: insurance claims adjudication ("ClaimCouncil")

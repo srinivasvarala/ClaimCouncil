@@ -1,5 +1,7 @@
 # ClaimCouncil: Project Intent
 
+_Governed Multi-Agent Claims Adjudication on AWS_
+
 ## One-line pitch
 A council of cooperating AI agents adjudicates homeowners insurance claims on AWS (Bedrock AgentCore + LangGraph). Every decision is grounded in policy text, gated by enforced policy, and measured by evals. Nothing runs without an audit trail.
 

@@ -1,5 +1,7 @@
 # ClaimCouncil: Requirements and Design Spec
 
+_Governed Multi-Agent Claims Adjudication on AWS_
+
 Status: v0.2 (Phases 0-2 implemented; sections 4.3-4.9 not yet). See `intent.md` for the why, `STATUS.md` for progress.
 
 ## 1. Scope

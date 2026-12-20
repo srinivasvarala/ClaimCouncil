@@ -61,11 +61,11 @@ A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → 
 | 2 | Hybrid RAG on a Knowledge Base, with a retrieval eval | Done |
 | 3 | MCP tools, AgentCore Gateway, Cedar policy, verified user identity | Done, 34 live checks |
 | 4 | LangGraph orchestrator, A2A Fraud agent, Memory, human approval | Done, 5/5 live scenarios |
-| 5 | Bedrock Guardrails (including Automated Reasoning) and an adversarial eval set | Built and tested offline; **not yet deployed or run live** ([ADR 0005](docs/adr/0005-guardrails.md)) |
+| 5 | Bedrock Guardrails (including Automated Reasoning) and an adversarial eval set | Built, tested offline and deployed once; live tuning paused ([ADR 0005](docs/adr/0005-guardrails.md)) |
 | 6 | Observability (tracing, audit view) and `make eval` with an LLM judge | Planned |
 | 7 | UI and polish | Planned |
 
-Not built yet, and said plainly: tracing, the LLM-judge evals and the UI. The guardrail layer (a Bedrock guardrail on every model call, Automated Reasoning on the decision, fail-closed escalation on any intervention) is written, synthesized and tested against scripted and compromised models, but its live behaviour is unmeasured until it is deployed and `make redteam` has run. Deployed today are prompt spotlighting, strict output validation, the rules layer and Cedar.
+Not built yet, and said plainly: tracing, the LLM-judge evals and the UI. The guardrail layer (a Bedrock guardrail on every model call, Automated Reasoning on the decision, fail-closed escalation on any intervention) is written and tested against scripted and compromised models and was deployed once, but it still over-escalates legitimate claims (a grounding threshold needs tuning), so its live results are unmeasured until `make demo` and `make redteam` pass. Deployed today are prompt spotlighting, strict output validation, the rules layer and Cedar.
 
 ## Try it
 Needs Python 3.12, `uv`, Node, Docker (for the ARM64 agent images) and an AWS account with Bedrock model access.

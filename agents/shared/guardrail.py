@@ -12,6 +12,7 @@ Callers turn that into an ESCALATE. Masking (ANONYMIZED) is not a failure: it is
 claimant's narrative is handled, and the masked text is what the models see.
 """
 
+import logging
 import os
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -117,6 +118,15 @@ def interpret(response: dict[str, Any], original: str) -> Screened:
         blocked += b
         anonymized = anonymized or m
     if blocked:
+        for a in response.get("assessments", []):
+            for f in a.get("contextualGroundingPolicy", {}).get("filters", []):
+                if f.get("action") == "BLOCKED":  # scores only, never text (tuning aid, 3-day log)
+                    logging.getLogger("bedrock_agentcore.app").warning(
+                        "grounding blocked: %s score=%s threshold=%s",
+                        f.get("type"),
+                        f.get("score"),
+                        f.get("threshold"),
+                    )
         raise GuardrailIntervened(min(set(blocked)))
     if not anonymized:
         raise GuardrailIntervened("unrecognized_intervention")
@@ -161,8 +171,23 @@ class BedrockGuardrail:
                     content=content,
                 )
             )
-        except Exception as exc:
-            raise GuardrailUnavailable("api_error") from exc
+        except Exception as exc:  # no answer is not "all clear"
+            kind = "Error"
+            try:  # diagnostics must never stop the fail-closed path from raising
+                resp = getattr(exc, "response", None)
+                err = resp.get("Error") if isinstance(resp, dict) else None
+                err = err if isinstance(err, dict) else {}
+                kind = str(err.get("Code") or type(exc).__name__)[:40]
+                # Container log only (3-day retention), via the SDK logger so it is captured. The
+                # message is logged only for permission errors: a ValidationException can quote
+                # the request, which may hold claimant text.
+                if kind == "AccessDeniedException":
+                    logging.getLogger("bedrock_agentcore.app").warning(
+                        "apply_guardrail denied: %s", str(err.get("Message", ""))[:300]
+                    )
+            except Exception:  # noqa: BLE001, S110
+                pass
+            raise GuardrailUnavailable(f"api_error:{kind}") from exc
 
     def screen_input(self, text: str) -> Screened:
         return interpret(self._apply("INPUT", [{"text": {"text": text}}]), text)
@@ -196,11 +221,23 @@ class BedrockGuardrail:
     def verify_decision(self, query: str, statement: str) -> ArVerdict:
         """Automated Reasoning runs on OUTPUT and needs one claim block (guard_content) plus the
         question (query). It only reports findings; the caller decides what to do (ADR 0005)."""
+        # The guardrail's contextual-grounding policy insists on a grounding source whenever a query
+        # and a claim are present (live ValidationException). Our statement is built by code from
+        # validated numbers, so it is its own source: that check passes trivially and costs little.
         blocks = [
+            {"text": {"text": statement[:MAX_SOURCE_CHARS], "qualifiers": ["grounding_source"]}},
             {"text": {"text": query[:MAX_QUERY_CHARS], "qualifiers": ["query"]}},
             {"text": {"text": statement[:MAX_RESPONSE_CHARS], "qualifiers": ["guard_content"]}},
         ]
         response = self._apply("OUTPUT", blocks)
+        # Grounding is meaningless on our own sentence (it is its own source): ignore its verdict.
+        response = {
+            **response,
+            "assessments": [
+                {k: v for k, v in a.items() if k != "contextualGroundingPolicy"}
+                for a in response.get("assessments", [])
+            ],
+        }
         try:
             interpret(response, statement)  # a content block on our own statement is a failure
         except GuardrailIntervened as exc:

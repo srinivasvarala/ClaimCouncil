@@ -1,6 +1,6 @@
 # ADR 0005: Bedrock Guardrails, Automated Reasoning and the adversarial eval
 
-Date: 2026-12-20. Status: implemented and tested offline; **not deployed** (needs the owner's go-ahead). Live results go at the end once it has run.
+Date: 2026-12-20. Status: implemented, tested offline and deployed once; **live tuning paused** (see the deploy findings at the end). No live demo or red-team results yet.
 
 ## Context
 Phase 5 adds the last model-facing defence from spec 4.6 and 4.7: Bedrock Guardrails on every model call, an Automated Reasoning (AR) check on the decision, and a red-team eval. The layers already in place stay: spotlighting, strict Pydantic validation, deterministic `rules.py`, Cedar and the letter PII and dollar check. The rule from ADR 0004 still holds: no model authorizes money, so the guardrail is an extra net, not the control.
@@ -47,3 +47,12 @@ Per claim about 8-12 text units through content, topic, PII and prompt-attack ch
 3. **Standard-tier false positives on claim narratives** (a burst pipe or a theft described with violent words) and the grounding thresholds. Tune from the live run.
 4. **Whether `ApplyGuardrail` accepts the `query` and `guard_content` pair in the exact shape we send for AR**, and the guardrail response shape for AR findings (`assessments[].automatedReasoningPolicy.findings`), which the code parses from the SDK model, not from a live reply.
 5. **KMS:** whether the guardrail needs more than the default key policy (the key delegates to IAM) for `kms:Decrypt` through Bedrock.
+
+## Deploy findings (2026-12-20, first live deploy; live run paused)
+Everything failed closed while it was being fixed (all claims escalated; one flood claim was paid $19,500 by the demo's automatic approver after that escalation, which is exactly the human-in-the-loop step doing its job on a bad escalation). Problems found only by deploying:
+1. AR variable types must be `INT`, `BOOL`, `NUMBER`. Rule syntax with subtraction and decimal literals was accepted by the service.
+2. IAM: the runtime role also needs `bedrock:InvokeAutomatedReasoningPolicy` on the AR policy and `:*`, and `ApplyGuardrail` on the guardrail id and `<id>:*` in each profile region. The first denial was invisible until the exception code was added to the intervention code and logged (`api_error:AccessDeniedException`).
+3. The customer-managed KMS key was dropped from the guardrail while chasing the AccessDenied; it was not the cause. Restoring it is optional.
+4. With contextual grounding configured, an AR call (query plus claim) needs a `grounding_source` or the API returns a ValidationException. The statement is its own source and its grounding verdict is ignored.
+5. **Open:** the Coverage rationale of a legitimate flood claim fails the grounding filter at threshold 0.6. The score and threshold are now logged; tune the threshold or make the check advisory, then run `make demo` and `make redteam` and record the results here.
+6. Lint tooling note: a `ruff --fix` removed a `noqa` and an earlier logging edit disappeared with it; check diffs after auto-fixes.

@@ -12,17 +12,17 @@ from typing import Any
 from mcp_servers.common.limits import FRAUD_LIMIT, PAYMENT_LIMIT
 
 VARIABLES: list[tuple[str, str, str]] = [
-    ("depreciatedValue", "int", "Depreciated value of the loss in whole dollars."),
-    ("policyLimit", "int", "Policy limit for the damaged property type in whole dollars."),
-    ("hasCoverageCap", "bool", "True when a sublimit or endorsement cap applies to this loss."),
-    ("coverageCap", "int", "The sublimit or endorsement cap in dollars (0 when there is none)."),
-    ("deductible", "int", "The policy deductible in whole dollars."),
-    ("payableBase", "int", "Smallest of depreciated value, policy limit and the coverage cap."),
-    ("payout", "int", "The payout in whole dollars decided for the claim."),
-    ("fraudScore", "real", "Fraud score from 0 to 1."),
-    ("causeExcluded", "bool", "True when the cause of loss is excluded under the policy."),
-    ("denied", "bool", "True when the claim is denied."),
-    ("escalated", "bool", "True when the claim is sent to a human senior adjuster."),
+    ("depreciatedValue", "INT", "Depreciated value of the loss in whole dollars."),
+    ("policyLimit", "INT", "Policy limit for the damaged property type in whole dollars."),
+    ("hasCoverageCap", "BOOL", "True when a sublimit or endorsement cap applies to this loss."),
+    ("coverageCap", "INT", "The sublimit or endorsement cap in dollars (0 when there is none)."),
+    ("deductible", "INT", "The policy deductible in whole dollars."),
+    ("payableBase", "INT", "Smallest of depreciated value, policy limit and the coverage cap."),
+    ("payout", "INT", "The payout in whole dollars decided for the claim."),
+    ("fraudScore", "NUMBER", "Fraud score from 0 to 1."),
+    ("causeExcluded", "BOOL", "True when the cause of loss is excluded under the policy."),
+    ("denied", "BOOL", "True when the claim is denied."),
+    ("escalated", "BOOL", "True when the claim is sent to a human senior adjuster."),
 ]
 
 # Rule ids must match ^[A-Z][0-9A-Z]{11}$ (CloudFormation validation): RULE + 8 digits. The comment

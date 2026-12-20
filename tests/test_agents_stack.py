@@ -260,7 +260,7 @@ def test_one_standard_tier_guardrail_with_a_numbered_version_and_cross_region_pr
     assert "guardrail-profile/us.guardrail.v1:0" in json.dumps(p["CrossRegionConfig"])
     assert p["ContentPolicyConfig"]["ContentFiltersTierConfig"]["TierName"] == "STANDARD"
     assert p["TopicPolicyConfig"]["TopicsTierConfig"]["TierName"] == "STANDARD"
-    assert "KmsKeyArn" in p
+    assert "KmsKeyArn" not in p  # a CMK made every ApplyGuardrail call AccessDenied (ADR 0005)
     filters = {f["Type"]: f for f in p["ContentPolicyConfig"]["FiltersConfig"]}
     assert filters["PROMPT_ATTACK"]["InputStrength"] == "HIGH"
     assert {"GROUNDING", "RELEVANCE"} == {
@@ -300,5 +300,15 @@ def test_both_runtime_roles_may_apply_only_this_guardrail(stacks):
             if st.get("Sid") == "ApplyGuardrail":
                 seen += 1
                 text = json.dumps(st["Resource"])
-                assert "guardrail-profile/us.guardrail.v1:0" in text and "*" not in text
+                assert "guardrail-profile/us.guardrail.v1:0" in text
+                assert text.count("*") == text.count(
+                    ":*"
+                )  # only version suffixes, never a bare "*"
     assert seen == 2
+    ar = [
+        st
+        for pol in roles.values()
+        for st in pol["Properties"]["PolicyDocument"]["Statement"]
+        if st.get("Sid") == "InvokeAutomatedReasoning"
+    ]
+    assert len(ar) == 2 and all("automated-reasoning-policy/" in json.dumps(st) for st in ar)

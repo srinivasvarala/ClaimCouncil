@@ -178,6 +178,7 @@ def test_request_shapes_for_input_grounding_and_automated_reasoning():
         ["guard_content"],
     ]
     assert ar["source"] == "OUTPUT" and [b["text"]["qualifiers"] for b in ar["content"]] == [
+        ["grounding_source"],
         ["query"],
         ["guard_content"],
     ]
@@ -552,3 +553,49 @@ def test_the_statement_carries_the_numbers_and_never_claimant_text():
 
 def test_policy_and_valuation_models_are_unchanged_by_this_phase():
     assert Policy and Valuation  # guards against an accidental schema edit in the AR facts path
+
+
+def test_a_grounding_verdict_on_our_own_ar_sentence_is_ignored():
+    g = {"contextualGroundingPolicy": {"filters": [{"type": "GROUNDING", "action": "BLOCKED"}]}}
+    ar = {"automatedReasoningPolicy": {"findings": [{"valid": {}}]}}
+    r = {"action": "GUARDRAIL_INTERVENED", "assessments": [{**g, **ar}]}
+    assert (
+        BedrockGuardrail("g-1", "3", client=Client(r)).verify_decision("q", "s").finding == "valid"
+    )
+
+
+def test_a_strange_exception_still_fails_closed_and_a_validation_message_is_not_logged(caplog):
+    class Odd(Exception):
+        response = "not a dict"
+
+    g = BedrockGuardrail("g-1", "3", client=Client(error=Odd()))
+    with pytest.raises(GuardrailUnavailable) as exc:
+        g.screen_input("x")
+    assert exc.value.code == "api_error:Odd"
+
+    class Echo(Exception):
+        def __init__(self) -> None:
+            super().__init__("x")
+            self.response = {
+                "Error": {"Code": "ValidationException", "Message": "bad input: SSN 078-05-1120"}
+            }
+
+    with caplog.at_level("WARNING"), pytest.raises(GuardrailUnavailable):
+        BedrockGuardrail("g-1", "3", client=Client(error=Echo())).screen_input("x")
+    assert "078-05-1120" not in caplog.text
+
+
+def test_grounding_as_the_only_finding_on_the_ar_call_fails_closed():
+    only_grounding = {
+        "action": "GUARDRAIL_INTERVENED",
+        "assessments": [
+            {"contextualGroundingPolicy": {"filters": [{"type": "GROUNDING", "action": "BLOCKED"}]}}
+        ],
+    }
+    with pytest.raises(GuardrailIntervened):
+        BedrockGuardrail("g-1", "3", client=Client(only_grounding)).verify_decision("q", "s")
+
+
+def test_the_rendered_ar_policy_uses_the_documented_variable_types():
+    types = {v["type"] for v in coverage_rules.definition()["variables"]}
+    assert types <= {"BOOL", "INT", "NUMBER"}

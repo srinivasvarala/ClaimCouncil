@@ -141,7 +141,6 @@ class Guardrail(Construct):
             description="ClaimCouncil: prompt attacks, harmful content, PII, topics, grounding, AR.",
             blocked_input_messaging=MESSAGE,
             blocked_outputs_messaging=MESSAGE,
-            kms_key_arn=key.key_arn,
             cross_region_config=cfn.GuardrailCrossRegionConfigProperty(
                 guardrail_profile_arn=f"arn:aws:bedrock:{stack.region}:{stack.account}:guardrail-profile/{PROFILE}"
             ),
@@ -224,7 +223,6 @@ class Guardrail(Construct):
                 "ar_confidence": AR_CONFIDENCE,
                 "tier": "STANDARD",
                 "profile": PROFILE,
-                "key": key.node.id,
                 "message": MESSAGE,
             }
         )
@@ -238,31 +236,57 @@ class Guardrail(Construct):
         self.guardrail_arn: str = guardrail.attr_guardrail_arn
         self.version: str = version.attr_version
         self._key = key
+        self._ar_policy_id: str = ar.attr_policy_id
 
     def grant_apply(self, role: iam.IRole) -> None:
         """Least privilege for one runtime role: ApplyGuardrail on this guardrail and the guardrail
-        profile only, plus decrypt for the guardrail's CMK through Bedrock only."""
+        profile only, (no CMK: with it every call was AccessDenied; the guardrail stores configuration, not claim text)."""
         stack = cdk.Stack.of(self)
+        # The AR check runs the (versioned) policy on the caller's behalf.
         role.add_to_principal_policy(
             iam.PolicyStatement(
-                sid="ApplyGuardrail",
-                actions=["bedrock:ApplyGuardrail"],
+                sid="InvokeAutomatedReasoning",
+                actions=["bedrock:InvokeAutomatedReasoningPolicy"],
                 resources=[
-                    self.guardrail_arn,
-                    *[
-                        f"arn:aws:bedrock:{r}:{stack.account}:guardrail-profile/{PROFILE}"
-                        for r in PROFILE_REGIONS
-                    ],
+                    cdk.Fn.join(
+                        ":",
+                        [
+                            "arn:aws:bedrock",
+                            stack.region,
+                            stack.account,
+                            f"automated-reasoning-policy/{self._ar_policy_id}",
+                        ],
+                    ),
+                    cdk.Fn.join(
+                        ":",
+                        [
+                            "arn:aws:bedrock",
+                            stack.region,
+                            stack.account,
+                            f"automated-reasoning-policy/{self._ar_policy_id}:*",
+                        ],
+                    ),
                 ],
             )
         )
         role.add_to_principal_policy(
             iam.PolicyStatement(
-                sid="GuardrailKey",
-                actions=["kms:Decrypt", "kms:DescribeKey"],
-                resources=[self._key.key_arn],
-                conditions={
-                    "StringEquals": {"kms:ViaService": f"bedrock.{stack.region}.amazonaws.com"}
-                },
+                sid="ApplyGuardrail",
+                actions=["bedrock:ApplyGuardrail"],
+                resources=[
+                    # The US profile may run the check in any of its regions, and IAM is evaluated
+                    # against the guardrail ARN in the region that runs it.
+                    *[
+                        cdk.Fn.join(
+                            ":", ["arn:aws:bedrock", r, stack.account, f"guardrail/{suffix}"]
+                        )
+                        for r in PROFILE_REGIONS
+                        for suffix in (self.guardrail_id, f"{self.guardrail_id}:*")
+                    ],
+                    *[
+                        f"arn:aws:bedrock:{r}:{stack.account}:guardrail-profile/{PROFILE}"
+                        for r in PROFILE_REGIONS
+                    ],
+                ],
             )
         )

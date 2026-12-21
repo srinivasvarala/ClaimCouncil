@@ -87,5 +87,6 @@ make destroy             # tear everything down
 - [Project intent](docs/intent.md): the problem, personas and success criteria
 - [Requirements and design](docs/spec.md)
 - [Architecture decisions](docs/adr/): the reasoning behind each design choice
+- [How it is evaluated](docs/evaluation.md): offline golden-set and red-team evals, online evaluation, what each found
 - [Current status](docs/STATUS.md)
 - Results: [live demo](docs/results/demo.md), [retrieval eval](docs/results/retrieval.md), [eval scorecard](evals/SCORECARD.md)

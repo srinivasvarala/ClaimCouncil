@@ -147,7 +147,8 @@ ended ESCALATE (the Phase 5 guardrail over-escalation is still there: C-1001 esc
 intervention; 8 of 30 guardrail calls intervened), the estimated cost was about $0.02 a claim, and the
 Coverage node was the slowest (p95 about 34 s; a claim takes about a minute).
 
-## Still unverified
+## Still unverified (updated after the first online run, session 9)
+Answered: item 1 (spans and metrics flow, so the defaults work); item 2 in part (the custom evaluator's `{context}` and `{assistant_turn}` placeholders are accepted and it scored 5/5 PASS, and ADOT spans were scorable for 5 of 13 sessions; the other 8 errored, see `docs/evaluation.md` 2.4); item 4 (Evaluations reads the runtime log group); item 5 (client timeout and wall-clock cap added). Still open: item 3 (does the fraud agent's span join the orchestrator trace through A2A) and why 8 sessions errored. Original list:
 1. Which `OTEL_*` variables Runtime sets itself (spans and metrics flow, so the defaults work).
 2. Whether ADOT's LangChain instrumentation emits spans Evaluations can score, and the placeholders
    custom evaluator instructions accept (`{context}`, `{assistant_turn}`): needs online evaluation

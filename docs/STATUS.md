@@ -15,6 +15,8 @@ Local gate (session 9): `make test` 473 passed (ruff, mypy, pytest, cdk synth wi
 
 **Online evaluation: ran on 2026-12-21, now turned OFF again (DISABLED)** and produced results in `/claimcouncil/evaluations/results`; first run is partial: 13 sessions, 5 scored cleanly (cites_clause 5/5 PASS; Helpfulness mostly high; GoalSuccess 1 Yes/4 No; Faithfulness 1 Generally Yes/4 Not Generally; ToolSelection 0 scored), 8 sessions errored service-side (`No spans with supported scope names`, `AgentSpanMappingException`). The No/Not Generally verdicts are probably the judge not seeing tool results (spans carry no text by design); unproven. Details: `docs/evaluation.md` section 2.4. Re-enable with `cdk deploy ClaimCouncil-Evaluations -c evals=on` (billed per run while on).
 
+Verified: the fraud agent's spans join the orchestrator's trace across A2A (25 of 27 fraud traces shared; ADR 0006). The spec header now reflects Phases 0-6.
+
 **Next:** (1) redeploy `ClaimCouncil-Agents` for the letter fix; decide whether to give the judges evidence (tool names / result hashes on spans); (2) Phase 7 (UI). The hung call has not recurred since the wall-clock cap (watch for it). Open and separate: Fraud-output MISCONDUCT false positives still flag about half the benign claims (they escalate, never pay). **Run `make destroy` when the work block ends**: it turns Transaction Search off first (about 5 minutes), then destroys every stack; never yet exercised. The live stack is UP now (see Live AWS resources).
 
 ## Phase 6 work log (2026-12-20, session 8)

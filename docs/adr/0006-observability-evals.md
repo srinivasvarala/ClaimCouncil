@@ -148,7 +148,7 @@ intervention; 8 of 30 guardrail calls intervened), the estimated cost was about 
 Coverage node was the slowest (p95 about 34 s; a claim takes about a minute).
 
 ## Still unverified (updated after the first online run, session 9)
-Answered: item 1 (spans and metrics flow, so the defaults work); item 2 in part (the custom evaluator's `{context}` and `{assistant_turn}` placeholders are accepted and it scored 5/5 PASS, and ADOT spans were scorable for 5 of 13 sessions; the other 8 errored, see `docs/evaluation.md` 2.4); item 4 (Evaluations reads the runtime log group); item 5 (client timeout and wall-clock cap added). Still open: item 3 (does the fraud agent's span join the orchestrator trace through A2A) and why 8 sessions errored. Original list:
+Answered: item 1 (spans and metrics flow, so the defaults work); item 2 in part (the custom evaluator's `{context}` and `{assistant_turn}` placeholders are accepted and it scored 5/5 PASS, and ADOT spans were scorable for 5 of 13 sessions; the other 8 errored, see `docs/evaluation.md` 2.4); item 4 (Evaluations reads the runtime log group); item 5 (client timeout and wall-clock cap added). Item 3 answered (session 9): yes. Querying both runtime log groups, 25 of 27 fraud traces share a trace id with an orchestrator trace, and the fraud server's root `POST /` span has an orchestrator span as its parent, so the A2A call propagates trace context. Still open: why 8 online-evaluation sessions errored. Original list:
 1. Which `OTEL_*` variables Runtime sets itself (spans and metrics flow, so the defaults work).
 2. Whether ADOT's LangChain instrumentation emits spans Evaluations can score, and the placeholders
    custom evaluator instructions accept (`{context}`, `{assistant_turn}`): needs online evaluation

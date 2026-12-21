@@ -161,6 +161,9 @@ Coverage node was the slowest (p95 about 34 s; a claim takes about a minute).
 6. `AWS::BedrockAgentCore::Dataset` was not in the CloudFormation reference, so offline evaluation is
    our own harness.
 
+## First live scorecard (2026-12-21, session 9)
+`make eval LIVE=1` (434 model calls, about $1.38): every metric passes; faithfulness 0.984 after two fixes, 0.787 before. The failure analysis (four claims re-run with the judge's unsupported list printed) found: the judge's record omitted `outcome`/`status`, so a correct letter on an escalated-then-approved claim looked invented; internal `*_overruled` audit codes and the cited-but-missing endorsement on denials confused it; and real letter defects (PARTIAL called 'approved', an invented payment timeframe, a denial not saying the endorsement is absent). The judge input and prompt and the comms prompt, facts and template were changed (tests in `evals/tests/test_scorecard.py`, `tests/agents/test_comms.py`). The judge was changed after seeing the failures, so treat 0.984 as measurement plus letter quality, not letter quality alone. Remaining: the comms change needs a redeploy; online evaluation is still disabled.
+
 ## Deploy and verify later (needs the owner's go-ahead for each step)
 Done: Transaction Search on, Observability, Agents (new images), Evaluations (DISABLED). Next: tune the
 guardrail (ADR 0005), add a client timeout to `scripts/demo.py` and rerun it, run `make eval LIVE=1`,

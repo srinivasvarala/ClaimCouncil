@@ -158,3 +158,21 @@ def test_the_run_exits_non_zero_when_a_threshold_is_missed(tmp_path, monkeypatch
     strict.write_text('decision_accuracy: { min: 1.01, label: "impossible" }\n')
     monkeypatch.setattr(scorecard, "THRESHOLDS", strict)
     assert run.main(["--limit", "2"]) == 1
+
+
+def test_the_judge_is_told_the_outcome_and_how_to_read_denials_and_reviews():
+    llm = FakeLLM({judge.Faithfulness: judge.Faithfulness(score=1.0)})
+    resp = {
+        "decision": "ESCALATE",
+        "outcome": "PAID",
+        "status": "completed",
+        "payout": 2990,
+        "paid_amount": 2990,
+        "citations": [],
+        "reasons": ["fraud_score_at_or_above_threshold"],
+        "letter": {"body": "approved"},
+    }
+    judge.judge_case(llm, resp, {})
+    system, user = llm.prompts[0]
+    assert '"outcome": "PAID"' in user and '"status": "completed"' in user
+    assert "senior adjuster reviewed and approved" in system and "policy lacks" in system

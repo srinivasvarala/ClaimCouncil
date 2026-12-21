@@ -6,15 +6,20 @@ is used instead."""
 import re
 from typing import Any
 
+from agents.orchestrator import rules
 from agents.orchestrator.state import ClaimState, Deps, event, why
 from agents.shared.guardrail import GuardrailIntervened
-from agents.shared.schemas import ClaimView, FinalDecision, Letter, Valuation
+from agents.shared.schemas import ClaimView, FinalDecision, Letter, Policy, Valuation
 
 SYSTEM = (
     "You write short, plain-language claim letters for a homeowners insurer. Address the reader as "
     "'Dear policyholder'. Use ONLY the facts provided. State the outcome, the amount (if any) and "
-    "the reasons in everyday words, cite the listed clause IDs, and say what happens next. Never "
-    "mention any other dollar figure, never include personal identifiers, never give legal advice."
+    "the reasons in everyday words, cite the listed clause IDs, and say what happens next. "
+    "Describe the decision accurately: for PARTIAL say the claim was partially approved and why the "
+    "amount is reduced; for a denial name the exclusion and, when the facts name an endorsement the "
+    "policy does not include, say plainly that the policy does not include it. Do not state "
+    "timeframes, deadlines or procedures that are not in the facts. Never mention any other dollar "
+    "figure, never include personal identifiers, never give legal advice."
 )
 REASON_TEXT = {
     "cause_excluded": "the cause of loss is excluded under your policy",
@@ -30,19 +35,32 @@ DOLLARS = re.compile(r"\$\s?([\d,]+(?:\.\d{2})?)")
 def _facts(state: ClaimState, claim: ClaimView, d: FinalDecision) -> str:
     outcome = state.get("outcome") or "HALTED"
     reasons = [REASON_TEXT[r] for r in d.reasons if r in REASON_TEXT]
+    if state.get("valuation") and Valuation.model_validate(state["valuation"]).depreciation > 0:
+        reasons.append("the payment was reduced for depreciation")
     paid = state.get("paid_amount")
-    return (
-        f"Claim {claim.claim_id}, cause of loss: {claim.loss_type}.\n"
-        f"Outcome: {outcome}. Amount paid: {paid if paid is not None else 'none'}.\n"
-        f"Reasons: {'; '.join(reasons) or 'none'}.\n"
-        f"Policy clauses: {', '.join(d.citations) or 'none'}."
-    )
+    lines = [
+        f"Claim {claim.claim_id}, cause of loss: {claim.loss_type}.",
+        (
+            f"Decision: {d.decision}. Outcome: {outcome}. Amount paid: "
+            f"{paid if paid is not None else 'none'}."
+        ),
+        f"Reasons: {'; '.join(reasons) or 'none'}.",
+        f"Policy clauses: {', '.join(d.citations) or 'none'}.",
+    ]
+    if "cause_excluded" in d.reasons and state.get("policy"):
+        hit = rules.excluded_by_policy(claim, Policy.model_validate(state["policy"]))
+        if hit and len(hit) > 1:
+            lines.append(
+                f"Your policy does not include endorsement {hit[1]}, which would have covered this."
+            )
+    return "\n".join(lines)
 
 
 def _template(claim: ClaimView, state: ClaimState, d: FinalDecision) -> Letter:
     outcome = state.get("outcome")
     if outcome == "PAID":
-        line = f"Your claim has been approved and ${state.get('paid_amount')} has been paid."
+        word = "partially approved" if d.decision == "PARTIAL" else "approved"
+        line = f"Your claim has been {word} and ${state.get('paid_amount')} has been paid."
     elif outcome in ("DENIED", "REJECTED"):
         line = "After review, we are unable to pay this claim."
     else:

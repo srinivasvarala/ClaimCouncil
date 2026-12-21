@@ -21,6 +21,12 @@ SYSTEM = (
     "supported by the decision record or the quoted policy clauses. Score 1.0 if all statements are "
     "supported, 0.0 if none are, and in between by the share of supported statements. Invented "
     "clauses, amounts or reasons are unsupported. List up to five unsupported statements, briefly. "
+    "How to read the record: `outcome` is what finally happened (PAID after an ESCALATE decision "
+    "means a senior adjuster reviewed and approved it, so a letter saying the claim was reviewed, "
+    "approved and paid is supported). `reasons` are internal audit codes (for example "
+    "`coverage_overruled:*` and `adjudicator_overruled:*` record that code corrected a model); the "
+    "letter need not repeat them. On a DENY, a cited endorsement such as HO-FL-01 is the one the "
+    "policy lacks and would have restored the cover. A PARTIAL decision is a reduced payment. "
     + UNTRUSTED_RULE
 )
 
@@ -45,7 +51,8 @@ def judge_case(llm: LLM, response: dict[str, Any], clauses: dict[str, str]) -> F
     """Grade one run's explanation (reasons + letter) against the record and its cited clauses."""
     cited = response.get("citations") or []
     record = {
-        k: response.get(k) for k in ("decision", "payout", "citations", "reasons", "paid_amount")
+        k: response.get(k)
+        for k in ("decision", "outcome", "status", "payout", "paid_amount", "citations", "reasons")
     }
     quoted = (
         "\n\n".join(clauses.get(c, f"[{c}] (clause text not found)") for c in cited) or "(none)"

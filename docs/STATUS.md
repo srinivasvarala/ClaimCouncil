@@ -19,6 +19,23 @@ Verified: the fraud agent's spans join the orchestrator's trace across A2A (25 o
 
 **Next:** (1) redeploy `ClaimCouncil-Agents` for the letter fix; decide whether to give the judges evidence (tool names / result hashes on spans); (2) Phase 7 (UI). The hung call has not recurred since the wall-clock cap (watch for it). Open and separate: Fraud-output MISCONDUCT false positives still flag about half the benign claims (they escalate, never pay). **Run `make destroy` when the work block ends**: it turns Transaction Search off first (about 5 minutes), then destroys every stack; never yet exercised. The live stack is UP now (see Live AWS resources).
 
+## Open items (consolidated, end of session 9)
+| # | Item | Why it is open | Where |
+|---|---|---|---|
+| 1 | Deploy the letter fix | Judge and comms changes are in the repo and the eval; production letters still say "approved" for PARTIAL and add an invented timeframe until `ClaimCouncil-Agents` is redeployed (about 7 min, cents) | `docs/evaluation.md` 1.6 |
+| 2 | 8 of 13 online-evaluation sessions errored | `No spans with supported scope names` (5) and `AgentSpanMappingException` (3); tool selection never scored; cause unknown | ADR 0006, `evaluation.md` 2.4 |
+| 3 | Online judges cannot see tool results | Spans carry ids and counts only by design, so built-in faithfulness/goal judges read cited clauses as fabricated (hypothesis, not proven). Decide: tool names and result hashes on spans, a custom citation allow-list evaluator, or treat online scores as a smoke signal | `evaluation.md` 2.4 |
+| 4 | Online evaluation is OFF | Re-enable with `cdk deploy ClaimCouncil-Evaluations -c evals=on` when there is traffic worth scoring (billed per run) | this file |
+| 5 | Fraud-output `MISCONDUCT` false positives | About half of benign claims escalate (never pay); `auth:double_payment` had to be approved by a senior to test. Needs its own guardrail change | ADR 0005 |
+| 6 | Mislabelled cause of loss | A flood filed as `water_sudden` is decided by the Coverage model alone; human review and the $5,000 threshold are the backstop. Option: narrative-vs-form cross-check at intake | ADR 0005 "Known limits" |
+| 7 | Flag-driven and `unclear` escalations keep the computed payout | Owner chose not to zero them; the `unclear` path ignores `limit_cap`, so a reviewer could see an uncapped amount. Option: recompute on approval | ADR 0005 "Known limits" |
+| 8 | Hung runtime call (1433 s, once) | A wall-clock cap now exists but a real hang was never reproduced; watch for it | ADR 0005 |
+| 9 | Live Coverage model said "covered" on golden flood claim C-2010 | Accuracy 1.000 rests on the deterministic exclusion; the eval's keyword search is weaker than production retrieval | `evaluation.md` 1.6 |
+| 10 | Rerank vs hybrid retrieval | Hybrid+rerank did not beat plain hybrid overall (recall@5 0.967 vs 1.000); one miss (Q27) | `evaluation.md` 1.6 |
+| 11 | Not built | Phase 7 UI (incl. thumbs up/down on traces), `make verify-teardown` | spec FR-11, NFR-3 |
+| 12 | `make destroy` never run | Turns Transaction Search off first (about 5 min). The live stack is UP now: run it when the work block ends | this file |
+| 13 | Evaluation limits | 40 synthetic golden claims, one judge, n=1 live runs, no human-labelled judge check | `evaluation.md` 1.7 |
+
 ## Phase 6 work log (2026-12-20, session 8)
 Research, design, cost and the UNVERIFIED list are in `docs/adr/0006-observability-evals.md` (read it first). Owner's choices: all three parts (scorecard, tracing and dashboard, online evaluators); leave the live stack alone; `make eval` in scripted and live modes; Transaction Search enabled through CDK; online evaluation DISABLED by default.
 - **Tracing:** `agents/shared/telemetry.py` (no-op without an SDK; `safe_attrs` drops prose) plus spans on the request root (`claim.request`), every graph node, every model call (`BedrockLLM`: tokens and estimated cost from `usage_metadata`), every gateway call (`policy.decision`), every guardrail call and the fraud agent. Both Dockerfiles run under `opentelemetry-instrument`; `aws-opentelemetry-distro` added with a uv override for `pyyaml>=6.0.5` (ADOT pins 6.0.3; protobuf also moved 7.x to 6.x in `uv.lock`: run `pip-audit`). Test: `tests/agents/test_telemetry.py` (one trace per request, no narrative in any attribute).

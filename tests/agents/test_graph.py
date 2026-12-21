@@ -12,7 +12,7 @@ from agents.orchestrator.graph import build_graph
 from agents.orchestrator.nodes.review import ReviewNotRecorded
 from agents.shared import gateway as gw
 from agents.shared.schemas import AdjudicatorProposal, FraudAssessment
-from tests.agents.harness import (
+from evals.harness import (
     ADJUSTER,
     SENIOR,
     SENTINEL_BEARER,

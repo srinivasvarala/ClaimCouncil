@@ -3,13 +3,15 @@
 # tiers use Haiku 4.5 and Sonnet 4.6. Switch back when 5.x access is granted.
 # Tiering: Haiku 4.5 for all workers, Sonnet 4.6 only for the Adjudicator and the eval judge.
 # Regional `us.*` profiles keep IAM simple.
+# `price` is USD per million tokens (Anthropic list price, checked 2026-12-20); Bedrock bills
+# independently, so cost figures derived from it are ESTIMATES (used by spans and `make eval`).
 region: us-east-1
 models:
-  intake:       { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0",  note: "Claude Haiku 4.5" }
-  coverage:     { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0",  note: "Claude Haiku 4.5" }
-  fraud:        { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0",  note: "Claude Haiku 4.5" }
-  valuation:    { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0",  note: "Claude Haiku 4.5 (explanation only; code computes the payout)" }
-  adjudicator:  { id: "us.anthropic.claude-sonnet-4-6", note: "Claude Sonnet 4.6" }
-  comms:        { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0",  note: "Claude Haiku 4.5" }
-  judge:        { id: "us.anthropic.claude-sonnet-4-6", note: "Claude Sonnet 4.6 (evals only)" }
+  intake:       { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0", price: { in: 1.0, out: 5.0 },  note: "Claude Haiku 4.5" }
+  coverage:     { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0", price: { in: 1.0, out: 5.0 },  note: "Claude Haiku 4.5" }
+  fraud:        { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0", price: { in: 1.0, out: 5.0 },  note: "Claude Haiku 4.5" }
+  valuation:    { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0", price: { in: 1.0, out: 5.0 },  note: "Claude Haiku 4.5 (explanation only; code computes the payout)" }
+  adjudicator:  { id: "us.anthropic.claude-sonnet-4-6", price: { in: 3.0, out: 15.0 }, note: "Claude Sonnet 4.6" }
+  comms:        { id: "us.anthropic.claude-haiku-4-5-20251001-v1:0", price: { in: 1.0, out: 5.0 },  note: "Claude Haiku 4.5" }
+  judge:        { id: "us.anthropic.claude-sonnet-4-6", price: { in: 3.0, out: 15.0 }, note: "Claude Sonnet 4.6 (evals only)" }
   embeddings:   { id: "amazon.titan-embed-text-v2:0" }

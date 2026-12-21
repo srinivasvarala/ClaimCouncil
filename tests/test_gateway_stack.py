@@ -236,3 +236,13 @@ def test_outputs_exist_and_no_account_id_leaks(stack):
     _, t = stack
     outputs = t.to_json()["Outputs"]
     assert {"GatewayUrl", "GatewayId"} <= set(outputs)
+
+
+def test_claims_function_can_query_only_the_by_claimant_index_for_create_claim(stack):
+    # create_claim computes prior_claims_12m from this index; without the grant every FNOL failed
+    # live with AccessDenied (denied:internal_error). Only the index, never the table.
+    _, t = stack
+    queries = [s for s in statements(t) if "dynamodb:Query" in as_list(s["Action"])]
+    assert {"ClaimsSystem" in s["role"] for s in queries} == {True, False}
+    for s in queries:
+        assert "by_claimant" in json.dumps(s["Resource"]), s

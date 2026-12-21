@@ -5,8 +5,7 @@ import pytest
 from agents.shared.guardrail import FakeGuardrail
 from data import generate
 from evals.agents_eval import grade, load_cases, resume_approves
-from tests.agents.harness import SENIOR, claimant, seed
-from tests.agents.test_service import Service
+from evals.harness import SENIOR, Service, claimant, seed
 
 CLAIMS = {c.claim_id: c for c in generate.build()["claims"]}
 CASES = load_cases()

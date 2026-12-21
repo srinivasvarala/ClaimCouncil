@@ -17,7 +17,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from agents.shared import config
+from agents.shared import config, telemetry
 
 MAX_RESPONSE_CHARS = (
     5000  # ApplyGuardrail grounding limits (docs): response 5k, query 1k, source 100k
@@ -107,6 +107,15 @@ def _walk(assessment: dict[str, Any]) -> tuple[list[str], bool]:
     return blocked, anonymized
 
 
+def _only_grounding(response: dict[str, Any]) -> bool:
+    """True when the only blocked detections in a response are contextual-grounding filters."""
+    seen = False
+    for a in response.get("assessments", []):
+        for f in a.get("contextualGroundingPolicy", {}).get("filters", []):
+            seen = seen or f.get("action") == "BLOCKED"
+    return seen
+
+
 def interpret(response: dict[str, Any], original: str) -> Screened:
     """Turn an ApplyGuardrail response into text, or raise. Unknown shapes fail closed."""
     if response.get("action") != "GUARDRAIL_INTERVENED":
@@ -117,17 +126,24 @@ def interpret(response: dict[str, Any], original: str) -> Screened:
         b, m = _walk(a)
         blocked += b
         anonymized = anonymized or m
+    for a in response.get("assessments", []):
+        for f in a.get("contextualGroundingPolicy", {}).get("filters", []):
+            if f.get("action") == "BLOCKED":  # scores only, never text (tuning aid, 3-day log)
+                logging.getLogger("bedrock_agentcore.app").warning(
+                    "grounding below threshold: %s score=%s threshold=%s",
+                    f.get("type"),
+                    f.get("score"),
+                    f.get("threshold"),
+                )
+    # Contextual grounding is ADVISORY (ADR 0005): live, a legitimate flood rationale scored 0.09-0.28
+    # against a 0.6 threshold, because a coverage rationale applies clauses to claim facts and is
+    # never a paraphrase of them. Money is protected by rules.decide, citation validation (cited
+    # clauses must have been retrieved) and Automated Reasoning; grounding only logs.
+    blocked = [b for b in blocked if not b.startswith("grounding:")]
     if blocked:
-        for a in response.get("assessments", []):
-            for f in a.get("contextualGroundingPolicy", {}).get("filters", []):
-                if f.get("action") == "BLOCKED":  # scores only, never text (tuning aid, 3-day log)
-                    logging.getLogger("bedrock_agentcore.app").warning(
-                        "grounding blocked: %s score=%s threshold=%s",
-                        f.get("type"),
-                        f.get("score"),
-                        f.get("threshold"),
-                    )
         raise GuardrailIntervened(min(set(blocked)))
+    if not anonymized and _only_grounding(response):
+        return Screened(original)
     if not anonymized:
         raise GuardrailIntervened("unrecognized_intervention")
     outputs = response.get("outputs") or []
@@ -162,6 +178,12 @@ class BedrockGuardrail:
         self._client = client
 
     def _apply(self, source: str, content: list[dict[str, Any]]) -> dict[str, Any]:
+        with telemetry.span("guardrail.apply", {"guardrail.source": source}):
+            out = self._apply_api(source, content)
+            telemetry.set_attrs(**{"guardrail.action": str(out.get("action", ""))[:40]})
+            return out
+
+    def _apply_api(self, source: str, content: list[dict[str, Any]]) -> dict[str, Any]:
         try:
             return dict(
                 self._client.apply_guardrail(

@@ -21,4 +21,5 @@ RUN useradd --system --uid 10001 --no-create-home app && chown -R app /app
 USER app
 
 EXPOSE 8080
-CMD ["python", "-m", "agents.orchestrator.app"]
+# ADOT: spans to CloudWatch (spec 4.8). Runtime supplies the OTEL_* settings; see ADR 0006.
+CMD ["opentelemetry-instrument", "python", "-m", "agents.orchestrator.app"]

@@ -19,6 +19,8 @@ from typing import Any, Literal
 
 import httpx
 
+from agents.shared import telemetry
+
 # Gateway tool names are "<target>___<tool>".
 GET_CLAIM = "claims-system___get_claim"
 CREATE_CLAIM = "claims-system___create_claim"
@@ -64,6 +66,19 @@ class GatewayError(Exception):
     @property
     def denied(self) -> bool:
         return isinstance(self.result, ToolDenied)
+
+
+def decision_attrs(result: Result) -> dict[str, str]:
+    """Span attributes for a tool result: the Cedar/tool decision, never the data."""
+    if isinstance(result, ToolOk):
+        return {"policy.decision": "allow"}
+    if isinstance(result, ToolDenied):
+        return {
+            "policy.decision": "deny",
+            "policy.source": result.source,
+            "policy.code": result.code,
+        }
+    return {"policy.decision": "error"}
 
 
 def unwrap(result: Result) -> Any:
@@ -121,6 +136,12 @@ class GatewayClient:
     backoff: float = 0.5
 
     def call(self, tool: str, args: dict[str, Any] | None = None) -> Result:
+        with telemetry.span(f"tool.{tool.split('___')[-1]}", {"tool.name": tool}):
+            result = self._call(tool, args)
+            telemetry.set_attrs(**decision_attrs(result))
+            return result
+
+    def _call(self, tool: str, args: dict[str, Any] | None = None) -> Result:
         arguments = {  # acting_user is the interceptor's job; null args would fail schema checks
             k: v for k, v in (args or {}).items() if k != "acting_user" and v is not None
         }

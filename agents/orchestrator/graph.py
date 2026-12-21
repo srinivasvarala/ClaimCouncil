@@ -5,6 +5,7 @@ pay_or_close -> comms. Built per invocation with `Deps` closed over, so the user
 three gateway identities never enter state, config or a checkpoint.
 """
 
+import functools
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
@@ -18,6 +19,7 @@ from agents.orchestrator.nodes.intake import make_intake
 from agents.orchestrator.nodes.review import make_human_review, make_pay_or_close
 from agents.orchestrator.nodes.valuation import make_valuation
 from agents.orchestrator.state import ClaimState, Deps, event, halt, why
+from agents.shared import telemetry
 from agents.shared.schemas import FinalDecision
 
 WORKERS = ["coverage", "fraud", "valuation"]
@@ -49,17 +51,47 @@ def _after_review(state: ClaimState) -> str:
     return END if state.get("halt") else "pay_or_close"
 
 
+def traced(name: str, fn: Any) -> Any:
+    """One span per graph node: ids, the decision value and counts only (never claim text)."""
+
+    @functools.wraps(fn)
+    def run(state: ClaimState, *args: Any, **kwargs: Any) -> Any:
+        with telemetry.span(
+            f"node.{name}",
+            {"agent.name": name, "claim.id": state.get("claim_id")},
+            quiet_errors=True,  # a human-review interrupt passes through as an exception
+        ):
+            out = fn(state, *args, **kwargs)
+            if isinstance(out, dict):
+                decision = out.get("decision")
+                if isinstance(decision, dict):
+                    telemetry.set_attrs(
+                        **{
+                            "decision.value": decision.get("decision"),
+                            "decision.payout": decision.get("payout"),
+                        }
+                    )
+                if out.get("guardrail"):
+                    telemetry.set_attrs(**{"guardrail.interventions": len(out["guardrail"])})
+                if out.get("outcome"):
+                    telemetry.set_attrs(**{"claim.outcome": out["outcome"]})
+            return out
+
+    run.__name__ = f"traced_{name}"
+    return run
+
+
 def build_graph(deps: Deps, checkpointer: Any) -> CompiledStateGraph:
     g = StateGraph(ClaimState)
-    g.add_node("intake", make_intake(deps))
-    g.add_node("coverage", make_coverage(deps))
-    g.add_node("fraud", make_fraud(deps))
-    g.add_node("valuation", make_valuation(deps))
-    g.add_node("adjudicate", make_adjudicate(deps))
-    g.add_node("commit_decision", make_commit(deps))
-    g.add_node("human_review", make_human_review(deps))
-    g.add_node("pay_or_close", make_pay_or_close(deps))
-    g.add_node("comms", make_comms(deps))
+    g.add_node("intake", traced("intake", make_intake(deps)))
+    g.add_node("coverage", traced("coverage", make_coverage(deps)))
+    g.add_node("fraud", traced("fraud", make_fraud(deps)))
+    g.add_node("valuation", traced("valuation", make_valuation(deps)))
+    g.add_node("adjudicate", traced("adjudicate", make_adjudicate(deps)))
+    g.add_node("commit_decision", traced("commit_decision", make_commit(deps)))
+    g.add_node("human_review", traced("human_review", make_human_review(deps)))
+    g.add_node("pay_or_close", traced("pay_or_close", make_pay_or_close(deps)))
+    g.add_node("comms", traced("comms", make_comms(deps)))
 
     g.add_edge(START, "intake")
     g.add_conditional_edges("intake", _after_intake, [*WORKERS, END])

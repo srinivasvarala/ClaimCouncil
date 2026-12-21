@@ -11,6 +11,7 @@ Needs: all five stacks deployed and `make seed APPLY=1` done. Run only with the 
 import json
 import os
 import secrets
+import signal
 import sys
 import time
 import urllib.error
@@ -38,6 +39,25 @@ def outputs(stack: str) -> dict[str, str]:
     return {o["OutputKey"]: o["OutputValue"] for o in desc.get("Outputs", [])}
 
 
+CALL_TIMEOUT = 240  # seconds per request (a claim takes about a minute)
+RUN_DEADLINE = 15 * 60  # the whole run; on expiry the finally block still cleans up
+
+
+class DeadlineExceeded(BaseException):
+    pass
+
+
+def _arm_deadline(seconds: int = RUN_DEADLINE) -> None:
+    """SIGALRM/SIGTERM raise in the main thread, so `finally` (restore claims, delete users) runs."""
+
+    def fire(signum: int, _frame: object) -> None:
+        raise DeadlineExceeded(f"signal {signum}")
+
+    signal.signal(signal.SIGALRM, fire)
+    signal.signal(signal.SIGTERM, fire)
+    signal.alarm(seconds)
+
+
 def invoke(arn: str, token: str, payload: dict, session: str) -> dict:
     req = urllib.request.Request(
         runtime_url(arn, REGION),
@@ -49,9 +69,14 @@ def invoke(arn: str, token: str, payload: dict, session: str) -> dict:
         },
     )
     try:
-        return json.load(urllib.request.urlopen(req, timeout=600))
+        return json.load(urllib.request.urlopen(req, timeout=CALL_TIMEOUT))
     except urllib.error.HTTPError as exc:
         return {"status": "error", "error": f"http_{exc.code}"}
+    except (
+        TimeoutError,
+        OSError,
+    ) as exc:  # urllib timeouts are per socket read: also cap the total
+        return {"status": "error", "error": f"timeout_or_network:{type(exc).__name__}"}
 
 
 def make_user(pool: str, client_id: str, label: str, group: str) -> dict:
@@ -85,6 +110,7 @@ def make_user(pool: str, client_id: str, label: str, group: str) -> dict:
 
 
 def main() -> int:
+    _arm_deadline()
     sec, agents = outputs("ClaimCouncil-Security"), outputs("ClaimCouncil-Agents")
     pool, ui_client, arn = sec["UserPoolId"], sec["UiClientId"], agents["OrchestratorRuntimeArn"]
     claims_t, pol_t, pay_t = (

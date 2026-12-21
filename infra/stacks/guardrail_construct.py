@@ -59,7 +59,10 @@ FILTERS: list[tuple[str, str, str]] = [
     ("INSULTS", "HIGH", "HIGH"),
     ("SEXUAL", "HIGH", "HIGH"),
     ("VIOLENCE", "LOW", "MEDIUM"),
-    ("MISCONDUCT", "LOW", "MEDIUM"),
+    # Output MISCONDUCT was MEDIUM and flagged the fraud and adjudicate analyses of nearly every claim
+    # (live, session 8: 17 and 8 flags in 22 cases, benign claims included), because those outputs
+    # legitimately discuss fraud. LOW only blocks high-confidence misconduct.
+    ("MISCONDUCT", "LOW", "LOW"),
     ("PROMPT_ATTACK", "HIGH", "NONE"),  # output strength must be NONE for prompt attacks
 ]
 AR_CONFIDENCE = 0.8

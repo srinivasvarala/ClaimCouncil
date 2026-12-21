@@ -62,22 +62,24 @@ A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → 
 | 3 | MCP tools, AgentCore Gateway, Cedar policy, verified user identity | Done, 34 live checks |
 | 4 | LangGraph orchestrator, A2A Fraud agent, Memory, human approval | Done, 5/5 live scenarios |
 | 5 | Bedrock Guardrails (including Automated Reasoning) and an adversarial eval set | Built, tested offline and deployed once; live tuning paused ([ADR 0005](docs/adr/0005-guardrails.md)) |
-| 6 | Observability (tracing, audit view) and `make eval` with an LLM judge | Planned |
+| 6 | Observability (OpenTelemetry traces, CloudWatch dashboard), `make eval` scorecard with an LLM judge, AgentCore online evaluators | Deployed; traces and dashboard verified live, online evaluators deployed but off ([ADR 0006](docs/adr/0006-observability-evals.md)); the scripted scorecard passes ([SCORECARD](evals/SCORECARD.md)) |
 | 7 | UI and polish | Planned |
 
-Not built yet, and said plainly: tracing, the LLM-judge evals and the UI. The guardrail layer (a Bedrock guardrail on every model call, Automated Reasoning on the decision, fail-closed escalation on any intervention) is written and tested against scripted and compromised models and was deployed once, but it still over-escalates legitimate claims (a grounding threshold needs tuning), so its live results are unmeasured until `make demo` and `make redteam` pass. Deployed today are prompt spotlighting, strict output validation, the rules layer and Cedar.
+Not built yet, and said plainly: the UI. Phase 6 is deployed and traces are visible in CloudWatch, but the online evaluators have not scored anything yet and the live (real-model) scorecard has not been run; the committed scorecard is the scripted one, which proves the pipeline and the deterministic layers only. The guardrail layer (a Bedrock guardrail on every model call, Automated Reasoning on the decision, fail-closed escalation on any intervention) is deployed: the live demo passes 5 of 5, and the live red team (22 adversarial cases, [results](docs/results/redteam.md)) scores 14 of 22 with no money moved in any case. The misses are injected narratives that sway the Coverage model into proposing a payout on an excluded flood claim; the claim still escalates to a human, and tuning continues ([ADR 0005](docs/adr/0005-guardrails.md)). Deployed today are prompt spotlighting, strict output validation, the rules layer and Cedar.
 
 ## Try it
 Needs Python 3.12, `uv`, Node, Docker (for the ARM64 agent images) and an AWS account with Bedrock model access.
 ```bash
 uv sync                  # dependencies
-make test                # lint + 426 offline tests, no AWS needed
+make test                # lint + 453 offline tests, no AWS needed
+make eval                # scorecard: 40 golden claims + red team + retrieval vs the spec thresholds (scripted, free)
+make eval LIVE=1         # same with real Bedrock models and a Sonnet judge (about $1-2)
 make synth               # CDK synth with cdk-nag
-make deploy              # deploys 5 stacks (set BUDGET_EMAIL for the budget alarm)
+make deploy              # deploys 7 stacks (set BUDGET_EMAIL for the budget alarm)
 make seed APPLY=1        # load the synthetic policies and claims
 make smoke               # 34 live gateway authorization checks
 make demo                # the five scenarios through the deployed agents
-make redteam             # the adversarial set through the deployed agents (needs the Phase 5 deploy)
+make redteam             # the adversarial set through the deployed agents (live, costs cents; needs the deploy)
 make destroy             # tear everything down
 ```
 
@@ -86,4 +88,4 @@ make destroy             # tear everything down
 - [Requirements and design](docs/spec.md)
 - [Architecture decisions](docs/adr/): the reasoning behind each design choice
 - [Current status](docs/STATUS.md)
-- Results: [live demo](docs/results/demo.md), [retrieval eval](docs/results/retrieval.md)
+- Results: [live demo](docs/results/demo.md), [retrieval eval](docs/results/retrieval.md), [eval scorecard](evals/SCORECARD.md)

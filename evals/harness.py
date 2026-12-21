@@ -2,17 +2,23 @@
 gateway stand-in that also plays the interceptor (verified user -> acting_user). Used by the graph
 and agent tests so authorization is exercised end to end without AWS or a model."""
 
+import base64
 import json
+import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import cedarpy
+from langgraph.checkpoint.memory import MemorySaver
 
 from agents.orchestrator import rules
 from agents.orchestrator.commit import make_committer
 from agents.orchestrator.nodes.valuation import Explanation
+from agents.orchestrator.service import Runtime, handle, jwt_claims
 from agents.orchestrator.state import Deps
 from agents.shared import gateway as gw
 from agents.shared.guardrail import FakeGuardrail, Guardrail
@@ -42,13 +48,18 @@ from scripts.seed import build_items
 DATA = generate.build()
 POLICIES = {p.policy_id: p for p in DATA["policies"]}
 VENDORS = {v.vendor_id: v for v in DATA["vendors"]}
-CORPUS = Path(__file__).resolve().parents[2] / "data" / "corpus"
+CORPUS = Path(__file__).resolve().parents[1] / "data" / "corpus"
 
 SENTINEL_USER_TOKEN = "SENTINEL-USER-TOKEN-do-not-leak"
 SENTINEL_BEARER = {
     "orch": "SENTINEL-ORCH-M2M",
     "adj": "SENTINEL-ADJUDICATOR-M2M",
     "fraud": "SENTINEL-FRAUD-M2M",
+}
+FAKE_CREDS = {
+    "AWS_DEFAULT_REGION": "us-east-1",
+    "AWS_ACCESS_KEY_ID": "test",
+    "AWS_SECRET_ACCESS_KEY": "test",
 }
 SENIOR = {"sub": "sr-1", "groups": ["senior_adjuster"]}
 ADJUSTER = {"sub": "adj-9", "groups": ["adjuster"]}
@@ -304,3 +315,120 @@ def make_deps(agents: Agents, user: dict[str, Any]) -> tuple[Deps, LocalGateway,
 
 def scenario_claim(name: str) -> Claim:
     return next(s.claim for s in DATA["scenarios"] if s.name == name)
+
+
+# --- the Runtime request path, in process ------------------------------------------------------------
+def token(user) -> str:
+    def enc(d):
+        return base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
+
+    return (
+        f"{enc({'alg': 'none'})}.{enc({'sub': user['sub'], 'cognito:groups': user['groups']})}.sig"
+    )
+
+
+class Service:
+    def __init__(self, claim, **agent_kw):
+        self.claim = claim
+        self.agents = Agents(claim, **agent_kw)
+        self.saver = MemorySaver()  # survives across requests, like AgentCore Memory
+        self.gateways: list[LocalGateway] = []  # every gateway handed out (the eval reads .calls)
+
+        def make(tok):
+            claims = jwt_claims(tok)
+            deps, orch, adj = make_deps(
+                self.agents, {"sub": claims["sub"], "groups": claims["cognito:groups"]}
+            )
+            self.gateways += [orch, adj]
+            return deps
+
+        self.rt = Runtime(make_deps=make, get_checkpointer=lambda: self.saver)
+
+    @property
+    def tools_called(self) -> list[str]:
+        return [tool for g in self.gateways for tool, _args, _who in g.calls]
+
+    def call(self, payload, user):
+        return handle(payload, f"Bearer {token(user)}", self.rt)
+
+
+# --- a throwaway AWS world for the eval runner (no pytest) -----------------------------------------------
+TABLES = {
+    "CLAIMS_TABLE": "claimcouncil-claims",
+    "POLICIES_TABLE": "claimcouncil-policies",
+    "PAYMENTS_TABLE": "claimcouncil-payments",
+    "AUDIT_TABLE": "claimcouncil-audit-log",
+    "WATCHLIST_TABLE": "claimcouncil-vendor-watchlist",
+}
+
+
+class World:
+    """The moto DynamoDB tables the tool Lambdas use. `reset()` rebuilds them from the synthetic
+    data, so one claim's payment can never leak into the next case."""
+
+    def __init__(self) -> None:
+        import boto3
+
+        self.db = boto3.resource("dynamodb")
+
+    def _make(self, name: str, pk: str, sk: str | None = None, gsi: bool = False) -> None:
+        keys: list[Any] = [{"AttributeName": pk, "KeyType": "HASH"}]
+        attrs: list[Any] = [{"AttributeName": pk, "AttributeType": "S"}]
+        extra: dict[str, Any] = {}
+        if sk:
+            keys.append({"AttributeName": sk, "KeyType": "RANGE"})
+            attrs.append({"AttributeName": sk, "AttributeType": "S"})
+        if gsi:
+            attrs.append({"AttributeName": "claimant_sub", "AttributeType": "S"})
+            extra["GlobalSecondaryIndexes"] = [
+                {
+                    "IndexName": "by_claimant",
+                    "KeySchema": [
+                        {"AttributeName": "claimant_sub", "KeyType": "HASH"},
+                        {"AttributeName": "claim_id", "KeyType": "RANGE"},
+                    ],
+                    "Projection": {"ProjectionType": "ALL"},
+                }
+            ]
+        self.db.create_table(
+            TableName=name,
+            KeySchema=keys,
+            AttributeDefinitions=attrs,
+            BillingMode="PAY_PER_REQUEST",
+            **extra,
+        )
+
+    def reset(self) -> None:
+        for t in list(self.db.tables.all()):
+            t.delete()
+        store.reset()
+        self._make(TABLES["CLAIMS_TABLE"], "claim_id", gsi=True)
+        self._make(TABLES["POLICIES_TABLE"], "policy_id")
+        self._make(TABLES["PAYMENTS_TABLE"], "claim_id")
+        self._make(TABLES["AUDIT_TABLE"], "claim_id", "ts_seq")
+        self._make(TABLES["WATCHLIST_TABLE"], "vendor_id")
+        seed(self.db)
+
+
+@contextmanager
+def local_world() -> Iterator[World]:
+    """Start moto and yield a `World`. Nothing inside touches AWS. moto swaps in fake credentials,
+    so anything that must reach real AWS (live Bedrock clients) is created BEFORE entering."""
+    from moto import mock_aws
+
+    keys = (*TABLES, *FAKE_CREDS, "AWS_PROFILE")
+    saved = {k: os.environ.get(k) for k in keys}
+    os.environ.pop("AWS_PROFILE", None)
+    os.environ.update({**TABLES, **FAKE_CREDS})
+    try:
+        with mock_aws():
+            world = World()
+            world.reset()
+            yield world
+            store.reset()
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v

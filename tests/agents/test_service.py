@@ -1,43 +1,14 @@
 """The Runtime request path: JWT claims -> per-request graph -> checkpointed pause -> resume by a
 different person. Models are scripted; tools and Cedar are real (see harness)."""
 
-import base64
 import json
 
 import pytest
-from langgraph.checkpoint.memory import MemorySaver
 
-from agents.orchestrator.service import Runtime, handle, jwt_claims
-from tests.agents.harness import Agents, claimant, make_deps, payment, scenario_claim, seed, stored
+from agents.orchestrator.service import handle
+from evals.harness import Service, claimant, payment, scenario_claim, seed, stored
 
 SENIOR = {"sub": "sr-1", "groups": ["senior_adjuster"]}
-
-
-def token(user) -> str:
-    def enc(d):
-        return base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
-
-    return (
-        f"{enc({'alg': 'none'})}.{enc({'sub': user['sub'], 'cognito:groups': user['groups']})}.sig"
-    )
-
-
-class Service:
-    def __init__(self, claim, **agent_kw):
-        self.claim = claim
-        self.agents = Agents(claim, **agent_kw)
-        self.saver = MemorySaver()  # survives across requests, like AgentCore Memory
-
-        def make(tok):
-            claims = jwt_claims(tok)
-            return make_deps(
-                self.agents, {"sub": claims["sub"], "groups": claims["cognito:groups"]}
-            )[0]
-
-        self.rt = Runtime(make_deps=make, get_checkpointer=lambda: self.saver)
-
-    def call(self, payload, user):
-        return handle(payload, f"Bearer {token(user)}", self.rt)
 
 
 @pytest.fixture

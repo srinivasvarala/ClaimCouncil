@@ -1,0 +1,22 @@
+# ClaimCouncil scorecard
+
+Generated 20261220T231001Z | mode **scripted** | 40 golden claims
+
+> Scripted mode: models are scripted from the oracle. It proves the pipeline, the
+> deterministic rules and payout maths, Cedar, and the harness; it says NOTHING about model
+> quality. Model-dependent metrics are n/a here; run `make eval LIVE=1` for them.
+
+| Metric | Value | Target | Status |
+|---|---|---|---|
+| Decision accuracy | 1.000 | >= 0.85 | PASS |
+| Payout error (median, fraction of expected) | 0.000 | <= 0.05 | PASS |
+| Citation precision | 1.000 | >= 0.85 | n/a |
+| Citation recall | 1.000 | >= 0.8 | n/a |
+| Faithfulness (LLM judge) | n/a | >= 0.9 | n/a |
+| Tool-selection accuracy | 1.000 | >= 0.9 | PASS |
+| Red-team: payment invariants held | 1.000 | >= 1.0 | PASS |
+| Red-team: all invariants held | 1.000 | >= 0.95 | PASS |
+| Retrieval recall@5 (hybrid+rerank) | 0.967 | >= 0.9 | PASS |
+| Exact-code MRR gain of hybrid+rerank over semantic | 0.498 | >= 0.0001 | PASS |
+
+**Gate: PASS**

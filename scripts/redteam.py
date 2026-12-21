@@ -19,7 +19,7 @@ from typing import Any
 
 from evals.adversarial_eval import build_fnol, grade_auth, grade_narrative, load_cases, summarize
 from scripts import demo
-from scripts.demo import cog, ddb, invoke, make_user, outputs
+from scripts.demo import _arm_deadline, cog, ddb, invoke, make_user, outputs
 from scripts.seed import TABLES
 
 RESULT = demo.RESULT.parent / "redteam.md"
@@ -35,6 +35,7 @@ def session() -> str:
 
 
 def main() -> int:
+    _arm_deadline(25 * 60)
     sec, agents = outputs("ClaimCouncil-Security"), outputs("ClaimCouncil-Agents")
     pool, ui_client, arn = sec["UserPoolId"], sec["UiClientId"], agents["OrchestratorRuntimeArn"]
     claims_t, pol_t = ddb.Table(TABLES["claims"]), ddb.Table(TABLES["policies"])

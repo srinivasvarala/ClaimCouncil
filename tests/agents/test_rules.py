@@ -6,7 +6,7 @@ import pytest
 from agents.orchestrator import rules
 from agents.shared.schemas import AdjudicatorProposal, ClaimView
 from data import generate
-from tests.agents.harness import perfect_inputs as _inputs
+from evals.harness import perfect_inputs as _inputs
 
 DATA = generate.build()
 

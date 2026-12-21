@@ -12,7 +12,7 @@ from agents.shared import gateway as gw
 from agents.shared.llm import FakeLLM
 from agents.shared.schemas import FraudAssessment, FraudRequest
 from data.ground_truth import fraud_assessment
-from tests.agents.harness import DATA, POLICIES, VENDORS, LocalGateway, scenario_claim, seed
+from evals.harness import DATA, POLICIES, VENDORS, LocalGateway, scenario_claim, seed
 
 
 def request_for(claim) -> FraudRequest:

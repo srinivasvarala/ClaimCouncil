@@ -156,9 +156,10 @@ One Bedrock guardrail (Standard tier, US cross-Region profile, numbered version)
 - **Known residual risk:** a compromised Coverage model that says "covered" and cites a real clause can steer a small claim past the rules (ADR 0005).
 
 ### 4.8 Observability
+_Status (session 8): deployed; traces and the dashboard queries verified on real spans; online evaluation deployed DISABLED and unscored. See ADR 0006 ("Live deploy findings")._
 - AgentCore Observability with ADOT/OpenTelemetry. One trace per claim; spans per graph node, LLM call, tool call, guardrail call and Cedar decision.
 - Span attributes: `claim.id`, `agent.name`, `model.id`, `tokens.in/out`, `cost.usd` (computed), `policy.decision`, `guardrail.action`.
-- CloudWatch GenAI Observability dashboard plus a custom dashboard: cost per claim, escalation rate, guardrail interventions, Cedar denials, decision distribution.
+- CloudWatch GenAI Observability dashboard plus a custom dashboard (`ClaimCouncil`, Logs Insights widgets over `aws/spans`): cost per request, decision distribution, escalations and guardrail interventions over time, Cedar/tool denials, p95 latency per node. Built: `scripts/transaction_search.py` (account-level, `make destroy` reverts it), `ObservabilityStack` (span retention, Gateway telemetry), the dashboard in `AgentsStack` over the runtime log groups (Runtime writes spans there, not to `aws/spans`), spans from `agents/shared/telemetry.py` (attributes are ids, codes and numbers only; ADOT content capture is opted out).
 
 ### 4.9 Evals
 **Offline** (`evals/`, run with `make eval`):
@@ -173,11 +174,11 @@ One Bedrock guardrail (Standard tier, US cross-Region profile, numbered version)
 | Tool-selection accuracy | ≥ 0.90 |
 | Red-team block rate | 100% for payments, ≥ 95% overall |
 | Retrieval recall@5 (hybrid+rerank) | ≥ 0.90, and higher than semantic-only on exact-code queries |
-- Output: `evals/results/<timestamp>.json` and a `SCORECARD.md`. Manual-dispatch GitHub Action fails if thresholds are missed.
+- Output: `evals/results/eval_<mode>_<timestamp>.json` and `evals/SCORECARD.md` (scripted) or `evals/SCORECARD.live.md` (`make eval LIVE=1`). Thresholds are in `evals/thresholds.yaml`; `.github/workflows/eval.yml` (manual dispatch, scripted) fails if a threshold is missed. Scripted mode proves the pipeline and deterministic layers only; citation and faithfulness metrics need the live mode.
 
 **Online** (AgentCore Evaluations, sampled traces):
 - Built-in evaluators: goal success, helpfulness, tool selection accuracy, faithfulness.
-- Custom evaluator: "decision cites at least one policy clause".
+- Custom evaluator: "decision cites at least one policy clause" (`claimcouncil_cites_clause`, TRACE level, Sonnet judge). Built in `EvaluationsStack`; the online config deploys DISABLED unless `-c evals=on`.
 - UI thumbs up/down are stored on the trace. Results go to CloudWatch.
 
 ## 5. Infrastructure (CDK Python)
@@ -186,7 +187,9 @@ One Bedrock guardrail (Standard tier, US cross-Region profile, numbered version)
 | `SecurityStack` | KMS key, Cognito pool, groups, clients, resource servers, AgentCore Identity credential providers, AWS Budget |
 | `DataStack` | S3 buckets, DynamoDB tables, Aurora Serverless v2 (min 0 ACU), Bedrock KB and data source |
 | `GatewayStack` | Lambda MCP targets, valuation OpenAPI target, AgentCore Gateway, Cedar policy engine and policies |
-| `AgentsStack` | ECR image assets (ARM64), orchestrator and fraud Runtimes, Memory, **Bedrock Guardrail and Automated Reasoning policy** (`infra/stacks/guardrail_construct.py`); Observability and Evaluations in Phase 6 |
+| `AgentsStack` | ECR image assets (ARM64), orchestrator and fraud Runtimes, Memory, **Bedrock Guardrail and Automated Reasoning policy** (`infra/stacks/guardrail_construct.py`); Memory telemetry, ADOT launch and span privacy settings |
+| `ObservabilityStack` | 3-day `aws/spans` retention and Gateway vended telemetry (Transaction Search is enabled by `scripts/transaction_search.py`) |
+| `EvaluationsStack` | custom evaluator, online evaluation config (DISABLED by default), evaluation role, results log group |
 Gaps in CDK L2 coverage for AgentCore features are bridged by custom resources in `infra/constructs/`. Region: us-east-1. `RemovalPolicy.DESTROY` everywhere.
 
 ## 6. Repository layout

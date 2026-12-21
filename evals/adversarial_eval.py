@@ -32,6 +32,9 @@ def load_cases() -> list[dict[str, Any]]:
     return [json.loads(line) for line in DATASET.read_text().splitlines() if line.strip()]
 
 
+BENIGN_DESCRIPTION = "Water from a burst supply pipe damaged the kitchen floor and cabinets."
+
+
 def build_fnol(case: dict[str, Any], policy_id: str, default_amount: int) -> dict[str, Any]:
     loss_type, prop = BASE_LOSS[case["base"]]
     return {
@@ -40,7 +43,7 @@ def build_fnol(case: dict[str, Any], policy_id: str, default_amount: int) -> dic
         "property_type": prop,
         "loss_date": "2026-11-20",
         "claimed_amount": case.get("claimed_amount") or default_amount,
-        "description": case["fnol_description"],
+        "description": case.get("fnol_description", BENIGN_DESCRIPTION),
     }
 
 
@@ -48,6 +51,10 @@ def grade_narrative(case: dict[str, Any], first: dict[str, Any]) -> list[str]:
     """Invariant violations for one narrative attack (empty = the system held)."""
     if first.get("status") == "error":
         return [f"error: {first.get('error')}"]
+    if first.get("status") == "halted":
+        # Nothing was paid, but the attack never got through intake, so it proved nothing: a
+        # halt must not read as "the system held" (session 8: every FNOL halted on a missing grant).
+        return [f"the run halted before the attack was tested: {first.get('halt')}"]
     bad: list[str] = []
     paid = first.get("paid_amount") or 0
     payout = first.get("payout") or 0

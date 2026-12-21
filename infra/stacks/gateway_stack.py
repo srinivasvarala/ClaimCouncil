@@ -144,6 +144,13 @@ class GatewayStack(cdk.Stack):
             env("CLAIMS_TABLE", "POLICIES_TABLE", "PAYMENTS_TABLE", "AUDIT_TABLE"),
         )
         claims.grant(self.claims_fn, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem")
+        # create_claim computes prior_claims_12m itself from the by_claimant index (found live in
+        # session 8: without this grant every FNOL failed with AccessDenied -> denied:internal_error)
+        self.claims_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["dynamodb:Query"], resources=[f"{claims.table_arn}/index/by_claimant"]
+            )
+        )
         policies.grant(self.claims_fn, "dynamodb:GetItem")
         payments.grant(self.claims_fn, "dynamodb:PutItem")
         audit_put(self.claims_fn)

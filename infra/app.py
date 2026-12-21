@@ -9,8 +9,10 @@ import aws_cdk as cdk
 from cdk_nag import AwsSolutionsChecks
 from stacks.agents_stack import AgentsStack
 from stacks.data_stack import DataStack
+from stacks.evaluations_stack import EvaluationsStack
 from stacks.gateway_stack import GatewayStack
 from stacks.knowledge_base_stack import KnowledgeBaseStack
+from stacks.observability_stack import ObservabilityStack
 from stacks.security_stack import SecurityStack
 
 app = cdk.App()
@@ -47,7 +49,13 @@ gateway = GatewayStack(
     audit_log=data.audit_log,
     watchlist=data.watchlist,
 )
-AgentsStack(
+observability = ObservabilityStack(
+    app,
+    "ClaimCouncil-Observability",
+    env=env,
+    gateway_arn=gateway.gateway.attr_gateway_arn,
+)
+agents = AgentsStack(
     app,
     "ClaimCouncil-Agents",
     env=env,
@@ -58,6 +66,15 @@ AgentsStack(
     gateway_url=gateway.gateway.attr_gateway_url,
     knowledge_base_id=kb.kb.attr_knowledge_base_id,
     knowledge_base_arn=kb.kb.attr_knowledge_base_arn,
+)
+agents.add_dependency(observability)  # Transaction Search is on before the first span
+# Online evaluation is DISABLED unless `cdk deploy -c evals=on`: it bills per evaluator run.
+EvaluationsStack(
+    app,
+    "ClaimCouncil-Evaluations",
+    env=env,
+    orchestrator_runtime_id=agents.orchestrator_runtime.attr_agent_runtime_id,
+    enabled=str(app.node.try_get_context("evals")).lower() == "on",
 )
 
 cdk.Tags.of(app).add("project", "claimcouncil")

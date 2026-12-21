@@ -14,7 +14,7 @@ from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from agents.shared import config
+from agents.shared import config, telemetry
 from agents.shared.guardrail import Guardrail, GuardrailIntervened
 
 T = TypeVar("T", bound=BaseModel)
@@ -67,11 +67,33 @@ def _evidence_block(evidence: list[tuple[str, dict[str, Any], Any]]) -> str:
     return "\n".join(parts)
 
 
+def _usage_callback() -> Any:
+    """A LangChain callback that sums the tokens the model reports (imported lazily like the rest)."""
+    from langchain_core.callbacks import BaseCallbackHandler
+
+    class Counter(BaseCallbackHandler):
+        def __init__(self) -> None:
+            self.tokens_in = 0
+            self.tokens_out = 0
+
+        def on_llm_end(self, response: Any, **_: Any) -> None:
+            for gens in response.generations:
+                for g in gens:
+                    meta = getattr(getattr(g, "message", None), "usage_metadata", None) or {}
+                    self.tokens_in += int(meta.get("input_tokens", 0))
+                    self.tokens_out += int(meta.get("output_tokens", 0))
+
+    return Counter()
+
+
 class BedrockLLM:
-    def __init__(self, role: str, *, max_tokens: int = 1500) -> None:
+    def __init__(
+        self, role: str, *, max_tokens: int = 1500, usage: telemetry.Usage | None = None
+    ) -> None:
         from langchain_aws import ChatBedrockConverse
 
         self.role = role
+        self.usage = usage  # optional running totals (the eval scorecard reads them)
         self._chat = ChatBedrockConverse(
             model=config.model_id(role),
             region_name=config.region(),
@@ -79,14 +101,40 @@ class BedrockLLM:
             max_tokens=max_tokens,
         )
 
+    def _record(self, counter: Any) -> None:
+        """Put this call's tokens and estimated cost on the current span (ids and numbers only)."""
+        model = config.model_id(self.role)
+        cost = telemetry.cost_usd(model, counter.tokens_in, counter.tokens_out)
+        telemetry.set_attrs(
+            **{
+                "model.id": model,
+                "tokens.in": counter.tokens_in,
+                "tokens.out": counter.tokens_out,
+                "cost.usd": cost,
+            }
+        )
+        if self.usage is not None:
+            self.usage.add(model, counter.tokens_in, counter.tokens_out)
+
     def structured(self, schema: type[T], system: str, user: str) -> T:
+        with telemetry.span(f"llm.{self.role}", {"agent.name": self.role}):
+            counter = _usage_callback()
+            try:
+                return self._structured(schema, system, user, counter)
+            finally:
+                self._record(counter)
+
+    def _structured(self, schema: type[T], system: str, user: str, counter: Any) -> T:
         from langchain_core.messages import HumanMessage, SystemMessage
 
         runnable = self._chat.with_structured_output(schema)
         last: Exception | None = None
         for _ in range(2):  # one validation retry, then fail closed
             try:
-                out = runnable.invoke([SystemMessage(system + BREVITY), HumanMessage(user)])
+                out = runnable.invoke(
+                    [SystemMessage(system + BREVITY), HumanMessage(user)],
+                    config={"callbacks": [counter]},
+                )
                 data = out.model_dump() if isinstance(out, BaseModel) else out
                 return schema.model_validate(data)
             except (ValidationError, ValueError, TypeError) as exc:
@@ -114,7 +162,12 @@ class BedrockLLM:
         messages: list[Any] = [SystemMessage(system + BREVITY), HumanMessage(user)]
         evidence: list[tuple[str, dict[str, Any], Any]] = []
         while len(evidence) < max_calls:
-            ai = bound.invoke(messages)
+            counter = _usage_callback()
+            with telemetry.span(f"llm.{self.role}.tool_step", {"agent.name": self.role}):
+                try:
+                    ai = bound.invoke(messages, config={"callbacks": [counter]})
+                finally:
+                    self._record(counter)  # a failed step still spent tokens
             if not ai.tool_calls:
                 break
             messages.append(ai)

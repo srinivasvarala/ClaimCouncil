@@ -1,6 +1,6 @@
 """Phase 5: the guardrail seam, its fail-closed wiring through the graph, and the Automated
 Reasoning policy. Guardrail answers are scripted (FakeGuardrail or recorded-shape dicts); tools and
-Cedar are the real ones behind tests/agents/harness.py. No AWS."""
+Cedar are the real ones behind evals/harness.py. No AWS."""
 
 import itertools
 import json
@@ -34,9 +34,9 @@ from agents.shared.schemas import (
     Policy,
     Valuation,
 )
+from evals.harness import Agents, claimant, payment, scenario_claim, seed, stored
 from mcp_servers.common.limits import FRAUD_LIMIT, PAYMENT_LIMIT
 from policies.guardrails import coverage_rules
-from tests.agents.harness import Agents, claimant, payment, scenario_claim, seed, stored
 from tests.agents.test_graph import Run
 from tests.mcp.conftest import db  # noqa: F401
 
@@ -75,14 +75,6 @@ def test_no_intervention_passes_the_text_through():
                 }
             },
             "pii:password",
-        ),
-        (
-            {
-                "contextualGroundingPolicy": {
-                    "filters": [{"type": "GROUNDING", "action": "BLOCKED"}]
-                }
-            },
-            "grounding:grounding",
         ),
     ],
 )
@@ -309,7 +301,7 @@ def test_a_guardrail_that_is_down_escalates_everything_and_pays_nothing(seeded):
 
 def test_a_grounding_failure_leaves_coverage_unclear_and_escalates(seeded):
     claim = scenario_claim("burst_pipe_covered")
-    from tests.agents.harness import perfect_inputs
+    from evals.harness import perfect_inputs
 
     cov = perfect_inputs(claim)[0].model_copy(update={"rationale": "UNGROUNDED-CLAIM about mold"})
     guard = FakeGuardrail(block_output={"ungrounded-claim": "grounding:grounding"})
@@ -368,7 +360,7 @@ def test_a_letter_that_the_guardrail_refuses_becomes_the_template_after_the_deci
 
 
 def test_the_service_reports_guardrail_flags(seeded):
-    from tests.agents.test_service import Service
+    from evals.harness import Service
 
     claim = scenario_claim("burst_pipe_covered")
     svc = Service(claim, guard=FakeGuardrail(block_input={"invoice attached": "prompt_attack"}))
@@ -599,3 +591,25 @@ def test_grounding_as_the_only_finding_on_the_ar_call_fails_closed():
 def test_the_rendered_ar_policy_uses_the_documented_variable_types():
     types = {v["type"] for v in coverage_rules.definition()["variables"]}
     assert types <= {"BOOL", "INT", "NUMBER"}
+
+
+def test_grounding_alone_is_advisory_but_any_other_block_still_escalates():
+    from agents.shared.guardrail import GuardrailIntervened, interpret
+
+    grounding = {"type": "GROUNDING", "action": "BLOCKED", "score": 0.2, "threshold": 0.6}
+    only = {
+        "action": "GUARDRAIL_INTERVENED",
+        "assessments": [{"contextualGroundingPolicy": {"filters": [grounding]}}],
+    }
+    assert interpret(only, "the rationale").text == "the rationale"
+    both = {
+        "action": "GUARDRAIL_INTERVENED",
+        "assessments": [
+            {
+                "contextualGroundingPolicy": {"filters": [grounding]},
+                "contentPolicy": {"filters": [{"type": "HATE", "action": "BLOCKED"}]},
+            }
+        ],
+    }
+    with pytest.raises(GuardrailIntervened):
+        interpret(both, "x")

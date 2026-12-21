@@ -22,7 +22,8 @@ bootstrap:  ## one-time per account/region (run outside the app dir: no stacks y
 	cd $$(mktemp -d) && npx cdk bootstrap aws://$$(aws sts get-caller-identity --query Account --output text)/$(AWS_REGION) --tags project=claimcouncil
 deploy:
 	npx cdk deploy --all --require-approval broadening
-destroy:
+destroy:  ## turns Transaction Search off first (account-level, not a stack resource), then destroys every stack
+	-uv run python -m scripts.transaction_search --off || echo 'WARNING: Transaction Search not reverted; run scripts.transaction_search --off by hand'
 	npx cdk destroy --all --force
 verify-teardown:
 	@echo "TODO: list resources tagged project=claimcouncil (Phase 1)"
@@ -38,5 +39,7 @@ redteam:  ## live: the adversarial set through the deployed orchestrator (cents;
 	uv run python -m scripts.redteam
 smoke:  ## live auth matrix against the deployed gateway (creates and deletes temp users)
 	uv run python -m scripts.gateway_smoke
-eval ui:
+eval:  ## score golden claims + red team + retrieval vs spec 4.9 (scripted, free); LIVE=1 uses real Bedrock models (~$1-2)
+	uv run python -m evals.run $(if $(LIVE),--live,)
+ui:
 	@echo "Not implemented yet"

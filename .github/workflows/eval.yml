@@ -1,0 +1,25 @@
+name: eval
+# Manual dispatch only. Scripted mode: no AWS credentials, no model calls, no cost. It fails the run
+# if a spec 4.9 threshold (evals/thresholds.yaml) is missed. Live scoring (`make eval LIVE=1`) needs
+# Bedrock access and is run by hand.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scorecard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run python -m evals.run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scorecard
+          path: |
+            evals/SCORECARD.md
+            evals/results/eval_scripted_*.json

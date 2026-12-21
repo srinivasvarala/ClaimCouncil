@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from agents.fraud import signals
 from agents.shared import gateway as gw
+from agents.shared import telemetry
 from agents.shared.gateway import GatewayClient
 from agents.shared.guardrail import GuardrailIntervened
 from agents.shared.llm import LLM, Tool
@@ -36,6 +37,12 @@ class FraudAgent:
         self.llm, self.gw = llm, gateway
 
     def assess(self, req: FraudRequest) -> FraudAssessment:
+        with telemetry.span("fraud.assess", {"agent.name": "fraud", "claim.id": req.claim_id}):
+            out = self._assess(req)
+            telemetry.set_attrs(**{"fraud.score": out.score, "fraud.signals": len(out.signals)})
+            return out
+
+    def _assess(self, req: FraudRequest) -> FraudAssessment:
         evidence: dict[str, Any] = {}
 
         # Tools are pinned to THIS claim's claimant and vendor: injected text cannot make the agent

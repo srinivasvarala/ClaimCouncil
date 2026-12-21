@@ -23,7 +23,9 @@ from aws_cdk import aws_kms as kms
 from aws_cdk import custom_resources as cr
 from constructs import Construct
 from stacks.guardrail_construct import Guardrail
+from stacks.observability_stack import build_dashboard
 from stacks.security_stack import PROVIDER_NAMES
+from stacks.telemetry_construct import VendedTelemetry
 
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = yaml.safe_load((ROOT / "config" / "models.yaml").read_text())["models"]
@@ -78,6 +80,13 @@ class AgentsStack(cdk.Stack):
             "GUARDRAIL_ID": self.guardrail.guardrail_id,
             "GUARDRAIL_VERSION": self.guardrail.version,
         }
+
+        VendedTelemetry(
+            self, "MemoryTelemetry", name="memory", resource_arn=self.memory.attr_memory_arn
+        )
+        # ADOT must not copy prompt and completion text into spans (ADR 0005/0006: claimant text
+        # lives only in the claims table).
+        obs_env = {"AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT": "true"}
 
         # --- Images -------------------------------------------------------------------------
         def image(cid: str, dockerfile: str) -> ecr_assets.DockerImageAsset:
@@ -341,7 +350,7 @@ class AgentsStack(cdk.Stack):
                 allowed_clients=[orchestrator_client.user_pool_client_id],
                 allowed_scopes=[A2A_SCOPE],
             ),
-            {"GATEWAY_URL": gateway_url, "FRAUD_PROVIDER": names["fraud"], **guard_env},
+            {"GATEWAY_URL": gateway_url, "FRAUD_PROVIDER": names["fraud"], **guard_env, **obs_env},
             forward_authorization=False,
         )
         self.orchestrator_runtime = runtime(
@@ -361,10 +370,20 @@ class AgentsStack(cdk.Stack):
                 "ADJUDICATOR_PROVIDER": names["adjudicator"],
                 "FRAUD_RUNTIME_ARN": self.fraud_runtime.attr_agent_runtime_arn,
                 **guard_env,
+                **obs_env,
             },
             forward_authorization=True,
         )
 
+        # Spans from both runtimes land in their own log groups (created by the service).
+        self.dashboard = build_dashboard(
+            self,
+            [
+                f"/aws/bedrock-agentcore/runtimes/{self.orchestrator_runtime.attr_agent_runtime_id}-DEFAULT",
+                f"/aws/bedrock-agentcore/runtimes/{self.fraud_runtime.attr_agent_runtime_id}-DEFAULT",
+            ],
+        )
+        cdk.CfnOutput(self, "DashboardName", value="ClaimCouncil")
         cdk.CfnOutput(
             self, "OrchestratorRuntimeArn", value=self.orchestrator_runtime.attr_agent_runtime_arn
         )

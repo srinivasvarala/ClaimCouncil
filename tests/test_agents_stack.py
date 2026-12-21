@@ -95,10 +95,17 @@ def test_the_orchestrator_is_wired_to_every_dependency_by_environment_not_secret
         "FRAUD_RUNTIME_ARN",
         "GUARDRAIL_ID",
         "GUARDRAIL_VERSION",
+        "AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT",  # ADOT keeps prompt text out of spans
     }
     assert env["ADJUDICATOR_PROVIDER"] == PROVIDER_NAMES["adjudicator"]
     fraud_env = rt(t, FRAUD_NAME)["EnvironmentVariables"]
-    assert set(fraud_env) == {"GATEWAY_URL", "FRAUD_PROVIDER", "GUARDRAIL_ID", "GUARDRAIL_VERSION"}
+    assert set(fraud_env) == {
+        "GATEWAY_URL",
+        "FRAUD_PROVIDER",
+        "GUARDRAIL_ID",
+        "GUARDRAIL_VERSION",
+        "AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT",
+    }
     assert "ADJUDICATOR_PROVIDER" not in fraud_env  # the fraud agent can never get that identity
     for blob in (env, fraud_env):
         assert not any("SECRET" in k or "TOKEN" in k or "PASSWORD" in k for k in blob)
@@ -208,9 +215,12 @@ def test_runtime_trust_is_scoped_to_this_account(stacks):
 
 def test_runtime_log_groups_get_three_day_retention_and_are_deleted_with_the_stack(stacks):
     _, _, _, t = stacks
-    t.resource_count_is(
-        "AWS::Logs::LogGroup", 0
-    )  # the service creates them; a pre-created one collides
+    # The service creates the runtime groups itself (a pre-created one collides); the only group
+    # this stack owns is the Memory telemetry one, under /aws/vendedlogs/.
+    names = [
+        g["Properties"]["LogGroupName"] for g in t.find_resources("AWS::Logs::LogGroup").values()
+    ]
+    assert names == ["/aws/vendedlogs/claimcouncil/memory"]
     calls = [
         json.dumps(v["Properties"])
         for v in t.find_resources("Custom::AWS").values()

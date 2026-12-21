@@ -25,6 +25,7 @@ from agents.orchestrator.graph import build_graph
 from agents.orchestrator.nodes.review import ReviewNotRecorded
 from agents.orchestrator.state import Deps
 from agents.shared import gateway as gw
+from agents.shared import telemetry
 from agents.shared.schemas import FnolInput
 
 ID = r"^[A-Za-z0-9_-]{1,64}$"
@@ -117,6 +118,25 @@ def _pending_state(deps: Deps, claim_id: str) -> str:
 
 
 def handle(payload: Any, authorization: str | None, rt: Runtime) -> dict[str, Any]:
+    """One root span per request; every node, model, tool and guardrail span nests under it."""
+    action = payload.get("action") if isinstance(payload, dict) else None
+    with telemetry.span("claim.request", {"action": str(action)[:20]}):
+        out = _handle(payload, authorization, rt)
+        telemetry.set_attrs(
+            **{
+                "claim.id": out.get("claim_id"),
+                "session.id": out.get("thread_id"),
+                "request.status": out.get("status"),
+                "request.error": out.get("error"),
+                "decision.value": out.get("decision"),
+                "claim.outcome": out.get("outcome"),
+                "guardrail.interventions": len(out.get("guardrail") or []),
+            }
+        )
+        return out
+
+
+def _handle(payload: Any, authorization: str | None, rt: Runtime) -> dict[str, Any]:
     token = bearer(authorization)
     if token is None:
         return {"status": "error", "error": "unauthenticated"}

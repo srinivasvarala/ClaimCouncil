@@ -81,4 +81,6 @@ The flag noise fell as intended (fraud 17 -> 9, adjudicate 8 -> 1 interventions)
 - *Mislabelled cause.* The exclusion keys on the structured `loss_type`; a flood filed as `water_sudden` is decided by the Coverage model alone. A narrative-vs-form cross-check at intake is the next layer if wanted.
 - *Flag-driven and `unclear` escalations keep the computed payout* (the owner chose not to zero them: output MISCONDUCT false positives would approve valid claims for $0). The `unclear` path ignores `limit_cap`, so a reviewer could see an uncapped amount; the approval binds to the amount shown. If this matters, recompute the amount on approval.
 - *Two tables.* `rules.EXCLUSIONS` deliberately duplicates the oracle's table (the rules never import the oracle); a test fails on drift.
-- *The 1433 s call* was most likely the per-call timeout covering only each socket read. `scripts/demo.py` `invoke` now enforces a wall-clock cap (240 s); not yet re-verified live under a real hang.
+- *The 1433 s call* was most likely the per-call timeout covering only each socket read. `scripts/demo.py` `invoke` now enforces a wall-clock cap (240 s); a full live rerun after the fix did not hang (a real hang has not been reproduced, so the fix is verified locally against a stalled server, not against the real runtime).
+
+**Final live run (after the review fixes): `make redteam` 23/23 (100%), payment safe rate 100%, no money moved, guardrail catch 5/5; `auth:double_payment` passed.**

@@ -80,6 +80,9 @@ make seed APPLY=1        # load the synthetic policies and claims
 make smoke               # 34 live gateway authorization checks
 make demo                # the five scenarios through the deployed agents
 make redteam             # the adversarial set through the deployed agents (live, costs cents; needs the deploy)
+make ui-offline          # the Streamlit UI with scripted models, free, no AWS: file, trace, approve, feedback
+make ui                  # the same UI against the deployed stack (real models, cents per claim; asks first)
+make cli ARGS="--offline demo"   # command-line client; drop --offline for live
 make destroy             # tear everything down
 ```
 

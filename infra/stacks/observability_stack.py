@@ -193,5 +193,22 @@ def build_dashboard(scope: Construct, log_group_names: list[str]) -> cw.Dashboar
                     """,
                 ),
             ],
+            [
+                series(
+                    "Feedback (thumbs up/down) over time",
+                    """
+                    filter name = 'claim.feedback'
+                    | stats count() as votes by bin(1h), attributes.feedback.value
+                    """,
+                ),
+                table(
+                    "Thumbs-down reasons",
+                    """
+                    filter name = 'claim.feedback' and attributes.feedback.value = 'down'
+                    | stats count() as votes by attributes.feedback.reason
+                    | sort votes desc
+                    """,
+                ),
+            ],
         ],
     )

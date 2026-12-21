@@ -23,7 +23,8 @@ from typing import Any
 
 from evals.adversarial_eval import build_fnol, grade_auth, grade_narrative, load_cases, summarize
 from scripts import demo
-from scripts.demo import _arm_deadline, cog, ddb, invoke, make_user, outputs
+from scripts.live import arm_deadline as _arm_deadline
+from scripts.live import cog, ddb, invoke, make_user, outputs
 from scripts.seed import TABLES
 
 RESULT = demo.RESULT.parent / "redteam.md"

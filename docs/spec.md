@@ -2,7 +2,7 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Status: v0.5 (Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). Not built: the UI (FR-11, Phase 7) and `make verify-teardown`. See `intent.md` for the why, `STATUS.md` for progress.
+Status: v0.5 (Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). The UI (FR-11, Phase 7) is built and tested offline (ADR 0007); live verification pending. Not built: `make verify-teardown`. See `intent.md` for the why, `STATUS.md` for progress.
 
 ## 1. Scope
 A multi-agent system that adjudicates synthetic homeowners insurance claims on AWS. Agents run on Amazon Bedrock AgentCore Runtime, orchestrated by LangGraph, and call tools through AgentCore Gateway (MCP). Deterministic controls (Cedar policy, Bedrock Guardrails, human approval) wrap the LLM steps.
@@ -179,7 +179,7 @@ _Status (session 8): deployed; traces and the dashboard queries verified on real
 **Online** (AgentCore Evaluations, sampled traces):
 - Built-in evaluators: goal success, helpfulness, tool selection accuracy, faithfulness.
 - Custom evaluator: "decision cites at least one policy clause" (`claimcouncil_cites_clause`, TRACE level, Sonnet judge). Built in `EvaluationsStack`; the online config deploys DISABLED unless `-c evals=on`.
-- UI thumbs up/down are stored on the trace. Results go to CloudWatch.
+- UI thumbs up/down are stored on the trace: the Runtime `feedback` action emits a `claim.feedback` span (claim id, session id, up/down, a reason code, the caller's role; no free text) and the `ClaimCouncil` dashboard charts the votes (ADR 0007). Results go to CloudWatch.
 
 ## 5. Infrastructure (CDK Python)
 | Stack | Contents |

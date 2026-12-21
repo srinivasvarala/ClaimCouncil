@@ -3,7 +3,7 @@ export AWS_PROFILE := $(PROFILE)
 export AWS_REGION ?= us-east-1
 export JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION := 1
 
-.PHONY: corpus data help login whoami lint test synth bootstrap deploy seed smoke demo redteam eval ui destroy verify-teardown
+.PHONY: corpus data help login whoami lint test synth bootstrap deploy seed smoke demo redteam eval ui ui-offline cli destroy verify-teardown
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1 | tr '\n' ' '; echo
@@ -41,5 +41,9 @@ smoke:  ## live auth matrix against the deployed gateway (creates and deletes te
 	uv run python -m scripts.gateway_smoke
 eval:  ## score golden claims + red team + retrieval vs spec 4.9 (scripted, free); LIVE=1 uses real Bedrock models (~$1-2)
 	uv run python -m evals.run $(if $(LIVE),--live,)
-ui:
-	@echo "Not implemented yet"
+ui:  ## Streamlit UI on localhost:8501 against the DEPLOYED stack (live: real models, cents per claim; asks before it starts)
+	uv run python -m streamlit run ui/app.py --server.address localhost --server.port 8501
+ui-offline:  ## same UI with scripted models on moto: free, no AWS
+	CLAIMCOUNCIL_UI_OFFLINE=1 uv run python -m streamlit run ui/app.py --server.address localhost --server.port 8501
+cli:  ## command line client; ARGS="--offline demo" (free) or ARGS="demo" (live, asks first)
+	uv run python -m ui.cli $(ARGS)

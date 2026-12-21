@@ -102,3 +102,27 @@ def test_safe_attrs_drops_prose_and_unsupported_types():
         "c": 2,
         "e": "ok",
     }
+
+
+def test_feedback_is_a_span_on_the_claims_session_with_codes_only(db):  # noqa: F811
+    seed(db)
+    claim = scenario_claim("burst_pipe_covered")
+    svc = Service(claim)
+    out = svc.call({"action": "adjudicate", "claim_id": claim.claim_id}, claimant(claim))
+    EXPORTER.clear()
+    svc.call(
+        {"action": "feedback", "thread_id": out["thread_id"], "value": "down", "reason": "slow"},
+        claimant(claim),
+    )
+    spans = EXPORTER.get_finished_spans()
+    vote = next(s for s in spans if s.name == "claim.feedback")
+    assert dict(vote.attributes) == {
+        "claim.id": claim.claim_id,
+        "session.id": out["thread_id"],
+        "feedback.value": "down",
+        "feedback.score": -1,
+        "feedback.reason": "slow",
+        "feedback.role": "claimant",
+    }
+    root = next(s for s in spans if s.name == "claim.request")
+    assert vote.parent.span_id == root.context.span_id  # nests under the request

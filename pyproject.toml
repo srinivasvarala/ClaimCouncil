@@ -20,6 +20,7 @@ agents = [
     "httpx>=0.29.0",
     "aws-opentelemetry-distro>=0.21,<0.25",  # ADOT: traces to CloudWatch; includes the LangChain instrumentation
 ]
+ui = ["streamlit>=1.40"]  # local only: the CLI/Streamlit UI (never in the agent images)
 dev = [
     "pytest",
     "ruff",
@@ -35,7 +36,7 @@ dev = [
 ]
 
 [tool.uv]
-default-groups = ["infra", "agents", "dev"]
+default-groups = ["infra", "agents", "dev", "ui"]
 # ADOT pins pyyaml==6.0.3 (exact); we need the patched release (pip-audit). It only parses config.
 override-dependencies = ["pyyaml>=6.0.5"]
 

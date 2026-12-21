@@ -182,3 +182,62 @@ def test_another_claimants_pending_review_is_never_revealed(seeded):
     # The owner still sees it, and the snooper changed nothing.
     again = svc.call({"action": "adjudicate", "claim_id": claim.claim_id}, claimant(claim))
     assert again["status"] == "pending_review" and again["thread_id"] == claim.claim_id
+
+
+# --- feedback (thumbs up/down on the trace) -----------------------------------------------------
+def _finished(svc, claim):
+    return svc.call({"action": "adjudicate", "claim_id": claim.claim_id}, claimant(claim))
+
+
+@pytest.mark.parametrize(
+    "who",
+    [None, SENIOR, {"sub": "adj-9", "groups": ["adjuster"]}],
+    ids=["owner", "senior", "adjuster"],
+)
+def test_feedback_is_recorded_for_the_owner_and_for_staff(seeded, who):
+    claim = scenario_claim("burst_pipe_covered")
+    svc = Service(claim)
+    out = _finished(svc, claim)
+    vote = {"action": "feedback", "thread_id": out["thread_id"], "value": "down"}
+    got = svc.call({**vote, "reason": "unclear_letter"}, who or claimant(claim))
+    assert got == {"status": "recorded", "thread_id": out["thread_id"], "claim_id": claim.claim_id}
+
+
+def test_feedback_never_changes_the_claim_or_a_payment(seeded):
+    claim = scenario_claim("suspicious_theft")
+    svc = Service(claim)
+    out = _finished(svc, claim)
+    before = stored(seeded, claim.claim_id)["status"]
+    svc.call({"action": "feedback", "thread_id": out["thread_id"], "value": "up"}, claimant(claim))
+    assert stored(seeded, claim.claim_id)["status"] == before == "ESCALATED"
+    assert payment(seeded, claim.claim_id) is None
+
+
+def test_another_claimant_cannot_vote_on_a_claim_they_cannot_read(seeded):
+    claim = scenario_claim("burst_pipe_covered")
+    svc = Service(claim)
+    out = _finished(svc, claim)
+    other = {"sub": "claimant-003", "groups": ["claimant"]}
+    got = svc.call({"action": "feedback", "thread_id": out["thread_id"], "value": "up"}, other)
+    assert got == {"status": "error", "error": "forbidden"}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"comment": "free text"}, {"reason": "free text"}, {"value": "sideways"}],
+    ids=["extra-field", "free-text-reason", "bad-value"],
+)
+def test_feedback_accepts_codes_only(seeded, extra):
+    claim = scenario_claim("burst_pipe_covered")
+    svc = Service(claim)
+    out = _finished(svc, claim)
+    payload = {"action": "feedback", "thread_id": out["thread_id"], "value": "up", **extra}
+    assert svc.call(payload, claimant(claim)) == {"status": "error", "error": "invalid_request"}
+
+
+def test_feedback_on_an_unknown_thread_is_not_found(seeded):
+    claim = scenario_claim("burst_pipe_covered")
+    got = Service(claim).call(
+        {"action": "feedback", "thread_id": "no-such-thread", "value": "up"}, claimant(claim)
+    )
+    assert got == {"status": "error", "error": "not_found"}

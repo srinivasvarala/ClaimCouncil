@@ -117,6 +117,7 @@ def test_the_dashboard_covers_cost_decisions_escalations_guardrail_and_cedar(tem
         "GUARDRAIL_INTERVENED",
         "attributes.policy.decision",
         "pct(durationNano",
+        "claim.feedback",
         "/aws/bedrock-agentcore/runtimes/",  # spans are in the runtime log groups, not aws/spans
     ):
         assert needle in body

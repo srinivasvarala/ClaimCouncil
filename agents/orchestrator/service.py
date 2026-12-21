@@ -3,6 +3,7 @@
 Two actions:
   adjudicate {claim_id | fnol}  -> run the graph; returns completed, halted or pending_review
   resume {thread_id, approve}   -> a senior_adjuster answers a pending human review
+  feedback {thread_id, value}   -> thumbs up/down on a claim the caller may see; recorded as a span
 
 The caller's access token (already verified by the Runtime's JWT authorizer, and verified again by
 the gateway interceptor on every tool call) is forwarded to the gateway as X-User-Token; it is
@@ -53,7 +54,23 @@ class ResumeRequest(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
-REQUEST = TypeAdapter(Annotated[AdjudicateRequest | ResumeRequest, Field(discriminator="action")])
+FeedbackReason = Literal["wrong_decision", "wrong_amount", "unclear_letter", "slow", "other"]
+ROLE_ORDER = ("senior_adjuster", "adjuster", "siu", "claimant")  # highest first
+
+
+class FeedbackRequest(BaseModel):
+    """A thumbs up/down. Deliberately no free text: the span it becomes carries codes only."""
+
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["feedback"]
+    thread_id: str = Field(pattern=ID)
+    value: Literal["up", "down"]
+    reason: FeedbackReason | None = None
+
+
+REQUEST = TypeAdapter(
+    Annotated[AdjudicateRequest | ResumeRequest | FeedbackRequest, Field(discriminator="action")]
+)
 
 
 @dataclass
@@ -117,6 +134,32 @@ def _pending_state(deps: Deps, claim_id: str) -> str:
     return "pending" if claim.get("status") == "ESCALATED" else "stale"
 
 
+def _feedback(graph: Any, deps: Deps, req: FeedbackRequest, groups: list[str]) -> dict[str, Any]:
+    """Record a vote on the trace. The caller must be allowed to read the claim: the gateway
+    decides (a claimant cannot vote on someone else's claim). No model call, no graph run."""
+    cfg: Any = {"configurable": {"thread_id": req.thread_id, "actor_id": CHECKPOINT_ACTOR}}
+    claim_id = graph.get_state(cfg).values.get("claim_id")
+    if not claim_id:
+        return {"status": "error", "error": "not_found"}
+    state = _pending_state(deps, str(claim_id))
+    if state in ("forbidden", "unavailable"):  # 'pending' and 'stale' mean the caller could read it
+        return {"status": "error", "error": state}
+    role = next((g for g in ROLE_ORDER if g in groups), "none")
+    with telemetry.span(
+        "claim.feedback",
+        {
+            "claim.id": str(claim_id),
+            "session.id": req.thread_id,
+            "feedback.value": req.value,
+            "feedback.score": 1 if req.value == "up" else -1,
+            "feedback.reason": req.reason,
+            "feedback.role": role,
+        },
+    ):
+        pass
+    return {"status": "recorded", "thread_id": req.thread_id, "claim_id": claim_id}
+
+
 def handle(payload: Any, authorization: str | None, rt: Runtime) -> dict[str, Any]:
     """One root span per request; every node, model, tool and guardrail span nests under it."""
     action = payload.get("action") if isinstance(payload, dict) else None
@@ -152,6 +195,9 @@ def _handle(payload: Any, authorization: str | None, rt: Runtime) -> dict[str, A
     deps = rt.make_deps(token)
     graph: Any = build_graph(deps, rt.get_checkpointer())
     cfg: Any
+
+    if isinstance(req, FeedbackRequest):
+        return _feedback(graph, deps, req, groups)
 
     if isinstance(req, ResumeRequest):
         if "senior_adjuster" not in groups:

@@ -26,7 +26,7 @@ def facts(
         "payableBase": payable_base(valuation, cap),
         "payout": decision.payout,
         "fraudScore": decision.fraud_score,
-        "causeExcluded": bool(coverage and coverage.verdict == "excluded"),
+        "causeExcluded": "cause_excluded" in decision.reasons,
         "denied": decision.decision == "DENY",
         "escalated": decision.decision == "ESCALATE",
     }

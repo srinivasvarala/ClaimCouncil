@@ -13,6 +13,7 @@ import os
 import secrets
 import signal
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -59,6 +60,10 @@ def _arm_deadline(seconds: int = RUN_DEADLINE) -> None:
 
 
 def invoke(arn: str, token: str, payload: dict, session: str) -> dict:
+    """One runtime call with a hard wall-clock cap. `urlopen(timeout=...)` only limits each socket
+    read, so a connection that stays open (or trickles bytes) could run for many minutes (session 9:
+    one call ran about 1400 s). The request runs in a daemon thread that is abandoned on expiry;
+    SIGALRM stays free for the run deadline."""
     req = urllib.request.Request(
         runtime_url(arn, REGION),
         json.dumps(payload).encode(),
@@ -68,15 +73,22 @@ def invoke(arn: str, token: str, payload: dict, session: str) -> dict:
             "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": session,
         },
     )
-    try:
-        return json.load(urllib.request.urlopen(req, timeout=CALL_TIMEOUT))
-    except urllib.error.HTTPError as exc:
-        return {"status": "error", "error": f"http_{exc.code}"}
-    except (
-        TimeoutError,
-        OSError,
-    ) as exc:  # urllib timeouts are per socket read: also cap the total
-        return {"status": "error", "error": f"timeout_or_network:{type(exc).__name__}"}
+    box: list[dict] = []
+
+    def run() -> None:
+        try:
+            box.append(json.load(urllib.request.urlopen(req, timeout=CALL_TIMEOUT)))
+        except urllib.error.HTTPError as exc:
+            box.append({"status": "error", "error": f"http_{exc.code}"})
+        except Exception as exc:  # noqa: BLE001 - a failed call is a result, never a crash
+            box.append({"status": "error", "error": f"timeout_or_network:{type(exc).__name__}"})
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(CALL_TIMEOUT)
+    if worker.is_alive() or not box:
+        return {"status": "error", "error": "timeout_or_network:WallClockTimeout"}
+    return box[0]
 
 
 def make_user(pool: str, client_id: str, label: str, group: str) -> dict:

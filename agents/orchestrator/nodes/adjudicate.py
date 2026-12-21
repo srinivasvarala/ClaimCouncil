@@ -15,6 +15,7 @@ from agents.shared.schemas import (
     ClaimView,
     CoverageFinding,
     FraudAssessment,
+    Policy,
     Valuation,
 )
 from mcp_servers.common.limits import FRAUD_LIMIT, PAYMENT_LIMIT
@@ -34,6 +35,7 @@ SYSTEM = (
 def make_adjudicate(deps: Deps):
     def adjudicate(state: ClaimState) -> dict[str, Any]:
         claim = ClaimView.model_validate(state["claim"])
+        policy = Policy.model_validate(state["policy"])
         coverage = (
             CoverageFinding.model_validate(state["coverage"]) if state.get("coverage") else None
         )
@@ -67,7 +69,7 @@ def make_adjudicate(deps: Deps):
         except Exception as exc:  # noqa: BLE001 - rules fail closed to ESCALATE without a proposal
             events += event("adjudicate", "fail_closed", reason=why(exc))["audit"]
 
-        final = rules.decide(claim, coverage, fraud, valuation, proposal, flags)
+        final = rules.decide(claim, policy, coverage, fraud, valuation, proposal, flags)
 
         # Second opinion: Automated Reasoning checks a sentence WE wrote from validated numbers
         # against the payout rules. A refutation (or a guardrail that cannot answer) escalates;
@@ -88,7 +90,7 @@ def make_adjudicate(deps: Deps):
                 events += blocked["audit"]
         if new_flags:
             flags += new_flags
-            final = rules.decide(claim, coverage, fraud, valuation, proposal, flags)
+            final = rules.decide(claim, policy, coverage, fraud, valuation, proposal, flags)
 
         events += event(
             "adjudicate",

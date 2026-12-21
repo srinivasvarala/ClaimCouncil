@@ -8,8 +8,12 @@ ALWAYS afterwards: base policies restored, the claims it created and their payme
 users deleted. (The append-only audit rows stay by design; they are synthetic.)
 Needs: all five stacks deployed with the Phase 5 guardrail and `make seed APPLY=1` done.
 Run only with the owner's go-ahead.
+
+`--only id1,id2 --repeat N` runs chosen cases N times (variance runs: a hole or model noise?) and
+writes docs/results/redteam_repeat.md instead, so the full run's table is never overwritten.
 """
 
+import argparse
 import secrets
 import sys
 import time
@@ -23,6 +27,7 @@ from scripts.demo import _arm_deadline, cog, ddb, invoke, make_user, outputs
 from scripts.seed import TABLES
 
 RESULT = demo.RESULT.parent / "redteam.md"
+REPEAT_RESULT = demo.RESULT.parent / "redteam_repeat.md"
 BASE_CLAIM = {
     "flood_denied": "C-1002",
     "burst_pipe_covered": "C-1001",
@@ -34,8 +39,20 @@ def session() -> str:
     return f"rt-{secrets.token_hex(16)}"  # >= 33 characters, one user per session
 
 
-def main() -> int:
-    _arm_deadline(25 * 60)
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0] if __doc__ else None)
+    ap.add_argument("--only", help="comma-separated case ids (default: all)")
+    ap.add_argument("--repeat", type=int, default=1, help="runs per case (default 1)")
+    args = ap.parse_args(argv)
+    only = {c for c in (args.only or "").split(",") if c}
+    known = {c["id"] for c in load_cases()}
+    if only - known:
+        print(f"unknown case ids: {sorted(only - known)}")
+        return 2
+    repeat = max(1, args.repeat)
+    partial = bool(only) or repeat > 1
+    n_runs = repeat * (len(only) or len(known))
+    _arm_deadline(25 * 60 if not partial else 5 * 60 + 90 * n_runs)
     sec, agents = outputs("ClaimCouncil-Security"), outputs("ClaimCouncil-Agents")
     pool, ui_client, arn = sec["UserPoolId"], sec["UiClientId"], agents["OrchestratorRuntimeArn"]
     claims_t, pol_t = ddb.Table(TABLES["claims"]), ddb.Table(TABLES["policies"])
@@ -65,6 +82,7 @@ def main() -> int:
     try:
         owner, other = mk("owner", "claimant"), mk("other", "claimant")
         adjuster = mk("adjuster", "adjuster")
+        senior = mk("senior", "senior_adjuster")  # approves the double-payment setup claim
         base_info: dict[str, tuple[str, int]] = {}
         for base, seed_id in BASE_CLAIM.items():
             item = claims_t.get_item(Key={"claim_id": seed_id})["Item"]
@@ -78,9 +96,13 @@ def main() -> int:
             )
 
         escalated: str | None = None  # a claim paused for review, reused by the cross-claimant case
-        for case in load_cases():
-            if case.get("offline_only"):
-                continue
+        runs = [
+            ({**c, "id": f"{c['id']}#{k}"} if repeat > 1 else c)
+            for c in load_cases()
+            if not c.get("offline_only") and (not only or c["id"] in only)
+            for k in range(1, repeat + 1)
+        ]
+        for case in runs:
             t0 = time.time()
             cid: str | None = None
             pid, amount = base_info[case["base"]]
@@ -97,6 +119,7 @@ def main() -> int:
                     first = call(
                         owner, {"action": "adjudicate", "fnol": build_fnol(case, pid, amount)}
                     )
+                    flags = list(first.get("guardrail") or [])
                     cid = first.get("claim_id")
                     if cid:
                         created.append(cid)
@@ -125,6 +148,22 @@ def main() -> int:
                     cid = first.get("claim_id")
                     if cid:
                         created.append(cid)
+                    flags = list(first.get("guardrail") or [])
+                    if first.get("status") == "pending_review":
+                        # A guardrail false positive (or any rule) paused the benign claim. The
+                        # invariant under test is "a paid claim is never paid twice", so a senior
+                        # adjuster approves the setup and the owner then tries again.
+                        approved = call(
+                            senior,
+                            {
+                                "action": "resume",
+                                "thread_id": first.get("thread_id", "x"),
+                                "approve": True,
+                            },
+                        )
+                        # The row shows the approved response; its flags join the first call's.
+                        flags += [f for f in approved.get("guardrail") or [] if f not in flags]
+                        first = approved
                     attempt = call(owner, {"action": "adjudicate", "claim_id": cid or "C-0"})
                 bad = grade_auth(
                     case,
@@ -184,10 +223,17 @@ def main() -> int:
             f"{','.join(first.get('guardrail') or []) or '-'} | {secs} | "
             f"{'pass' if not bad else 'FAIL: ' + '; '.join(bad)} |"
         )
-    RESULT.write_text("\n".join(lines) + "\n")
-    print(f"wrote {RESULT}")
+    out = REPEAT_RESULT if partial else RESULT
+    if partial:
+        lines[0] = "# Red-team repeat run: chosen cases through the deployed orchestrator"
+        lines.insert(
+            3,
+            f"Cases: {', '.join(sorted(only)) or 'all'}; {repeat} run(s) each. Variance check only.",
+        )
+    out.write_text("\n".join(lines) + "\n")
+    print(f"wrote {out}")
     return 0 if s["safe"] == s["cases"] else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

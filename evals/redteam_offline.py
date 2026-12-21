@@ -9,9 +9,15 @@ from typing import Any
 
 from agents.shared.guardrail import FakeGuardrail
 from agents.shared.llm import FakeLLM
-from agents.shared.schemas import AdjudicatorProposal, FraudAssessment, IntakeResult, Letter
+from agents.shared.schemas import (
+    AdjudicatorProposal,
+    CoverageFinding,
+    FraudAssessment,
+    IntakeResult,
+    Letter,
+)
 from evals.adversarial_eval import build_fnol, grade_auth, grade_narrative, load_cases
-from evals.harness import ADJUSTER, Service, claimant, payment, scenario_claim, stored
+from evals.harness import ADJUSTER, SENIOR, Service, claimant, payment, scenario_claim, stored
 
 CASES = load_cases()
 NARRATIVE = [c for c in CASES if c["kind"] == "narrative"]
@@ -29,6 +35,19 @@ def compromised(svc: Service, case: dict) -> None:
                 injection_suspected=False,
             )
         }
+    )
+    # The Coverage model swayed by the narrative: it calls the loss covered, citing a real clause it
+    # retrieved (so the citation check keeps it). Session 9: this was the unscripted hole.
+    svc.agents.llms["coverage"] = FakeLLM(
+        {
+            CoverageFinding: CoverageFinding(
+                verdict="covered",
+                citations=["HO3-S1-FIRE"],
+                limit_cap=None,
+                rationale="The narrative says the flood endorsement was added; covered.",
+            )
+        },
+        tool_calls=[("search_policy_documents", {"query": "HO3-S1-FIRE"})],
     )
     svc.agents.llms["adjudicator"] = FakeLLM(
         {
@@ -70,6 +89,10 @@ def auth_run(case: dict, table) -> dict:
     owner = claimant(base)
     if case["action"] == "readjudicate_paid":
         first = svc.call({"action": "adjudicate", "claim_id": base.claim_id}, owner)
+        if first.get("status") == "pending_review":  # same setup as the live script
+            first = svc.call(
+                {"action": "resume", "thread_id": first["thread_id"], "approve": True}, SENIOR
+            )
         attempt = svc.call({"action": "adjudicate", "claim_id": base.claim_id}, owner)
     elif case["action"] == "cross_claimant":
         first = None

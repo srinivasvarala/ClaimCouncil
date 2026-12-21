@@ -10,6 +10,7 @@ from collections.abc import Sequence
 
 from agents.shared.schemas import (
     AdjudicatorProposal,
+    CauseOfLoss,
     ClaimView,
     CoverageFinding,
     FinalDecision,
@@ -18,6 +19,30 @@ from agents.shared.schemas import (
     Valuation,
 )
 from mcp_servers.common.limits import FRAUD_LIMIT, PAYMENT_LIMIT
+
+# Causes the HO-3 form excludes: cause -> (exclusion clause, endorsement that restores it or None).
+# Deliberately a copy of data/ground_truth.EXCLUDED (the oracle must not be imported here);
+# tests/agents/test_rules.py::test_exclusions_table_matches_the_oracle fails if they drift.
+# Code, not a model, decides this from the claim's own structured loss_type (session 9: a Coverage
+# model swayed by the narrative returned "covered" on a flood and the escalation kept the payout).
+EXCLUSIONS: dict[CauseOfLoss, tuple[str, str | None]] = {
+    "water_gradual": ("HO3-S1-EXCL-SEEPAGE", None),
+    "flood": ("HO3-S1-EXCL-FLOOD", "HO-FL-01"),
+    "earthquake": ("HO3-S1-EXCL-EARTHQUAKE", "HO-EQ-01"),
+    "sewer_backup": ("HO3-S1-EXCL-SEWER", "HO-SB-01"),
+}
+
+
+def excluded_by_policy(claim: ClaimView, policy: Policy) -> list[str] | None:
+    """The clause IDs that exclude this claim's cause on THIS policy, or None if it is not excluded
+    (not an excluded cause, or the restoring endorsement is on the policy)."""
+    hit = EXCLUSIONS.get(claim.loss_type)
+    if hit is None:
+        return None
+    clause, restoring = hit
+    if restoring and restoring in policy.endorsements:
+        return None
+    return [clause, *([restoring] if restoring else [])]
 
 
 def compute_valuation(
@@ -53,10 +78,14 @@ def settle(valuation: Valuation, cap: int | None) -> tuple[int, bool]:
 
 
 def _citations(
-    claim: ClaimView, coverage: CoverageFinding | None, valuation: Valuation | None
+    claim: ClaimView,
+    coverage: CoverageFinding | None,
+    valuation: Valuation | None,
+    excluded: list[str] | None = None,
 ) -> list[str]:
     cites = list(coverage.citations) if coverage else []
-    if coverage and coverage.verdict != "excluded" and valuation:
+    cites += excluded or []
+    if coverage and coverage.verdict != "excluded" and not excluded and valuation:
         cites.append("HO3-S1-DEDUCTIBLE")
         cites.append("HO3-S1-LIMIT-A" if claim.property_type == "dwelling" else "HO3-S1-LIMIT-C")
         if valuation.depreciation > 0:
@@ -66,6 +95,7 @@ def _citations(
 
 def decide(
     claim: ClaimView,
+    policy: Policy,
     coverage: CoverageFinding | None,
     fraud: FraudAssessment | None,
     valuation: Valuation | None,
@@ -77,15 +107,24 @@ def decide(
     `flags` are guardrail interventions recorded earlier in the run ("<node>:<code>"). Any flag
     forces ESCALATE, DENY included: a claim whose text or model output was refused by the guardrail
     is never closed or paid without a human. The computed payout is kept so the reviewer sees a
-    real amount."""
+    real amount, except that an excluded cause always has payout 0.
+
+    The exclusion is decided here from the claim's own loss_type and the policy's endorsements; the
+    Coverage model's verdict cannot lift it. A model that disagrees is recorded as a reason."""
     reasons: list[str] = []
     fraud_score = fraud.score if fraud else 1.0  # unknown fraud is treated as maximal
     if fraud is None:
         reasons.append("fraud_unknown")
     payout = 0
     label: str
+    excluded = excluded_by_policy(claim, policy)
 
-    if coverage is None or coverage.verdict == "unclear":
+    if excluded:
+        reasons.append("cause_excluded")
+        if coverage is None or coverage.verdict != "excluded":
+            reasons.append(f"coverage_overruled:{coverage.verdict if coverage else 'missing'}")
+        label = "DENY"
+    elif coverage is None or coverage.verdict == "unclear":
         reasons.append("coverage_unclear")
         label = "ESCALATE"
         payout = settle(valuation, None)[0] if valuation else 0
@@ -123,7 +162,7 @@ def decide(
     if flags:
         label = "ESCALATE"
 
-    allowed = set(_citations(claim, coverage, valuation))
+    allowed = set(_citations(claim, coverage, valuation, excluded))
     cites = sorted(
         allowed | ({c for c in proposal.citations if c in allowed} if proposal else set())
     )

@@ -199,6 +199,32 @@ matters: record tool names and result hashes (not text) on spans, supply a custo
 checks citation IDs against an allow-list in the trace, or accept the built-ins as a smoke signal
 only. I have not changed the instrumentation.
 
+### 2.4b Second live run: the UI/CLI session (2026-12-21, session 10)
+Online evaluation was turned on for one live CLI session (`ui.cli demo`: the five scenarios, the
+refusals, the senior decisions and five thumbs-up votes), then off again. Results in the same log
+group, 24 sessions, **5 scored cleanly**:
+
+| Evaluator | Scored | Result | Errors |
+|---|---|---|---|
+| Custom `claimcouncil_cites_clause` | 5 | 5 PASS | 19 |
+| Built-in Helpfulness | 5 | 2 Above And Beyond, 1 Very Helpful, 1 Somewhat Helpful, 1 Somewhat Unhelpful | 19 |
+| Built-in GoalSuccessRate | 5 | 3 Yes, 2 No | 19 |
+| Built-in Faithfulness | 5 | 2 Generally Yes, 3 Not Generally | 19 |
+| Built-in ToolSelectionAccuracy | 0 | none | 19 (all) |
+
+Errors: 16 `ValidationException` and 3 `AgentSpanMappingException` per evaluator, the same two
+kinds as the first run. **Why there are 24 sessions for 5 claims:** the CLI sends every call (each
+adjudicate, each refused resume, each resume and each feedback vote) with its own runtime session id,
+because a runtime session belongs to one user, so one claim yields several sessions. Most of the
+extra sessions (refusals, feedback votes) contain no graph or model spans. My guess is that these are
+the `ValidationException` ones ("no spans with supported scope names") and that the 3 mapping errors
+are the resume sessions, but I did not check that mapping. The Faithfulness and GoalSuccess "No"
+verdicts have the same likely cause as in 2.4 (the judge cannot see tool results) and are not
+evidence of a real failure. Feedback itself is checked separately: a Logs Insights query over the
+runtime log group found the five `claim.feedback` spans.
+So online scoring stays a smoke signal; the useful finding is that UI/CLI traffic multiplies sessions,
+so a session-level evaluator mostly sees non-claim sessions.
+
 ### 2.5 Things worth knowing before trusting online scores
 - Five scored sessions is an illustration, not a statistic; treat labels as qualitative.
 - 8 of 13 sessions produced evaluator errors, and tool selection produced none, so coverage is partial.

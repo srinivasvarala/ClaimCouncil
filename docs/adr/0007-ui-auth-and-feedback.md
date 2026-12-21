@@ -1,7 +1,7 @@
 # ADR 0007: UI sign-in and feedback on the trace
 
-Status: built and tested offline (2026-12-21, session 10). Live verification is recorded at the end
-once the `feedback` action is deployed.
+Status: built; the CLI and the `feedback` action verified live (2026-12-21, session 10); the Streamlit
+app is tested offline only.
 
 ## Context
 Spec FR-11 asks for a CLI and a Streamlit UI that file claims, show the live trace, run human
@@ -51,3 +51,6 @@ project rule is no always-on compute.
   shares its policy.
 - The session's temporary users exist only while it runs; if the process is killed hard, run
   `make seed APPLY=1` and delete users named `demo-ui-*@example.invalid`.
+
+## Live verification (session 10)
+`ui.cli demo` against the deployed stack passed 5/5, with the claimant and the adjuster refused on all three paused claims and the senior adjuster's decisions the only path to money. Five `claim.feedback` spans appeared in the runtime log group with the expected attributes, and the temporary users were gone afterwards. Side effect: each CLI call uses its own runtime session, so one claim produces several sessions, which dilutes online evaluation (`evaluation.md` 2.4b).

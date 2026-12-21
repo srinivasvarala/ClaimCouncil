@@ -12,7 +12,7 @@ allowed to stand in for the other.
 | Ground truth | An independent oracle (`data/ground_truth.py`) | None: LLM judges and rubrics |
 | Measures | Accuracy, payout error, citations, tool use, red team, retrieval, faithfulness | Goal success, helpfulness, faithfulness, tool selection, "cites a clause" |
 | Runs | On demand and in CI (scripted, free) or by hand (live, about $1.40) | Automatically while enabled (about $0.02 a claim) |
-| Gate | Fails the run if a spec 4.9 target is missed | Observational: scores in CloudWatch |
+| Gate | Fails the run if a spec 4.9 target is missed | Observational: scores in CloudWatch (first run: partial, see 2.4) |
 
 Every number below is from a real run in this repository. Where a number was bad, the section says
 what was wrong and what was changed.
@@ -164,20 +164,47 @@ a claim narrative (tested: no narrative appears in any attribute). A CloudWatch 
 (`ClaimCouncil`) charts cost per request, the decision distribution, escalations over time, guardrail
 interventions over time and Cedar/tool denials from those spans.
 
-### 2.4 Status of the live run
-Online evaluation was **enabled on 2026-12-21** and the five demo scenarios were run through the
-deployed orchestrator to produce traces. Scores are written about 25 minutes after a session (spans
-take up to about 10 minutes to appear, plus the 15-minute inactivity window).
+### 2.4 First live results (2026-12-21)
+Online evaluation was enabled and the five demo scenarios were run through the deployed orchestrator
+(plus earlier sessions still in the sampled log group). Scores appeared about 25 minutes later. 13
+sessions were picked up; **the pipeline works but only 5 sessions scored cleanly**:
 
-> **Scores: pending.** They have not appeared in the results log group yet, so no online numbers are
-> claimed here. When they arrive they will be added to this section, with the evaluator, the score
-> and the number of sessions. Until then, the evidence that the pipeline is wired correctly is the
-> deployed, enabled config and the traces it reads; the evidence about quality is the offline suite.
+| Evaluator | Scored | Result | Errors |
+|---|---|---|---|
+| Custom `claimcouncil_cites_clause` | 5 | 5 PASS | 8 |
+| Built-in Helpfulness | 5 | 1 Above And Beyond, 3 Very Helpful, 1 Somewhat Unhelpful | 8 |
+| Built-in GoalSuccessRate | 5 | 1 Yes, 4 No | 8 |
+| Built-in Faithfulness | 5 | 1 Generally Yes, 4 Not Generally | 8 |
+| Built-in ToolSelectionAccuracy | 0 | none | 5 (all) |
+
+The 8 errors per evaluator are service-side, not scoring failures: `ValidationException: No spans with
+supported scope names found` (5 sessions, no evaluable spans were found for them) and
+`AgentSpanMappingException: Failed to parse agent_response from agent-span` (3 sessions). Tool
+selection never scored. The judge cost reported across the scored evaluations was under one cent
+(about 20k input and 4k output tokens).
+
+**How to read the Faithfulness and GoalSuccess "No" results: probably not as real failures.** The
+judges' own explanations say the assistant "went straight to a final answer citing clause IDs that
+appear fabricated" because "no tool calls were made". But the Coverage agent does call
+`search_policy_documents` and its citations are verified in code against the text it retrieved
+(`agents/orchestrator/nodes/coverage.py`). The judge cannot see that: spans carry ids and counts only,
+never retrieved text or model output, by design (section 2.3). So the evaluator, reading a trace with
+no tool results, concludes the citations were invented. This is a hypothesis from the explanation
+text, not something I have proven, and it is consistent with the offline result: the same decisions
+score faithfulness 0.984 offline when the judge is shown the record and the quoted clauses.
+
+The takeaway is about measurement, not the system: built-in online judges are only as good as the
+evidence the trace gives them, and a privacy-first trace gives them very little. Options if this
+matters: record tool names and result hashes (not text) on spans, supply a custom evaluator that
+checks citation IDs against an allow-list in the trace, or accept the built-ins as a smoke signal
+only. I have not changed the instrumentation.
 
 ### 2.5 Things worth knowing before trusting online scores
-- LLM-judge scores on five demo sessions are an illustration, not a statistic.
-- Built-in evaluators judge the agent's transcript, so they will see the same letter defects the
-  offline judge found, until the comms fix is deployed.
+- Five scored sessions is an illustration, not a statistic; treat labels as qualitative.
+- 8 of 13 sessions produced evaluator errors, and tool selection produced none, so coverage is partial.
+- The built-in judges see the trace the privacy rules allow, so "fabricated citations" findings need
+  checking against the offline suite before they are believed (see 2.4).
+- They will also see the letter defects the offline judge found until the comms fix is deployed.
 - Online scores observe; they do not gate. A drop is a prompt to run the offline suite, not an
   automatic rollback.
 

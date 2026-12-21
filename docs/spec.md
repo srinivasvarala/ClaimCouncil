@@ -2,7 +2,7 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Status: v0.5 (Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). The UI (FR-11, Phase 7) is built and tested offline (ADR 0007); live verification pending. Not built: `make verify-teardown`. See `intent.md` for the why, `STATUS.md` for progress.
+Status: v0.5 (Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). The UI (FR-11, Phase 7) is built (ADR 0007): CLI and feedback spans verified live, the Streamlit app tested offline. Not built: `make verify-teardown`. See `intent.md` for the why, `STATUS.md` for progress.
 
 ## 1. Scope
 A multi-agent system that adjudicates synthetic homeowners insurance claims on AWS. Agents run on Amazon Bedrock AgentCore Runtime, orchestrated by LangGraph, and call tools through AgentCore Gateway (MCP). Deterministic controls (Cedar policy, Bedrock Guardrails, human approval) wrap the LLM steps.

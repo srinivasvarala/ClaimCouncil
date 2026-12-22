@@ -88,14 +88,20 @@ def _usage_callback() -> Any:
 
 class BedrockLLM:
     def __init__(
-        self, role: str, *, max_tokens: int = 1500, usage: telemetry.Usage | None = None
+        self,
+        role: str,
+        *,
+        max_tokens: int = 1500,
+        usage: telemetry.Usage | None = None,
+        model: str | None = None,  # overrides the configured model (replay, bake-off)
     ) -> None:
         from langchain_aws import ChatBedrockConverse
 
         self.role = role
+        self.model = model or config.model_id(role)
         self.usage = usage  # optional running totals (the eval scorecard reads them)
         self._chat = ChatBedrockConverse(
-            model=config.model_id(role),
+            model=self.model,
             region_name=config.region(),
             temperature=0,
             max_tokens=max_tokens,
@@ -103,7 +109,7 @@ class BedrockLLM:
 
     def _record(self, counter: Any) -> None:
         """Put this call's tokens and estimated cost on the current span (ids and numbers only)."""
-        model = config.model_id(self.role)
+        model = self.model
         cost = telemetry.cost_usd(model, counter.tokens_in, counter.tokens_out)
         telemetry.set_attrs(
             **{

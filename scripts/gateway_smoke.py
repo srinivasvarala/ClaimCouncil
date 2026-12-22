@@ -98,6 +98,12 @@ def call(bearer, user_token, tool, args):
     return ("ok", inner["data"]) if inner["ok"] else ("tool_error", inner.get("error"))
 
 
+def smoke_record(claim_id: str, decision: str, payout: int) -> str:
+    """record_decision refuses a decision without its record; this one says it came from the smoke."""
+    d = {"claim_id": claim_id, "decision": decision, "payout": payout}
+    return json.dumps({"source": "smoke", "decision": {**d, "citations": [], "reasons": []}})
+
+
 def check(name: str, ok: bool, detail="") -> None:
     results.append((ok, name))
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  [{detail}]" if not ok else ""))
@@ -165,7 +171,13 @@ def main() -> int:
             tok,
             who["token"],
             "claims-system___record_decision",
-            {"claim_id": cid, "decision": decision, "payout": payout, "fraud_score": fraud},
+            {
+                "claim_id": cid,
+                "decision": decision,
+                "payout": payout,
+                "fraud_score": fraud,
+                "record_json": smoke_record(cid, decision, payout),
+            },
         )
         get = lambda who, cid, **extra: call(
             orch,

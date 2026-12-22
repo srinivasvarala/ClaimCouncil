@@ -31,6 +31,7 @@ class CaseResult:
     final: dict[str, Any] | None = None  # response after a pending review was answered
     tools: list[str] = field(default_factory=list)  # gateway tools called, in order
     faithfulness: float | None = None  # judge score (live)
+    seconds: float = 0.0  # adjudicate request, wall clock
 
 
 def decision_accuracy(rs: list[CaseResult]) -> float:
@@ -88,6 +89,29 @@ def tool_selection(rs: list[CaseResult]) -> float:
 def faithfulness(rs: list[CaseResult]) -> float | None:
     scores = [r.faithfulness for r in rs if r.faithfulness is not None]
     return statistics.fmean(scores) if scores else None
+
+
+def _waited(r: CaseResult) -> bool:
+    return r.first.get("status") == "pending_review"
+
+
+def straight_through_rate(rs: list[CaseResult]) -> float:
+    """Share of claims finished with no human. Reported, not gated: higher is only better if the
+    two error rates below stay low."""
+    return sum(not _waited(r) for r in rs) / len(rs)
+
+
+def false_escalation_rate(rs: list[CaseResult]) -> float:
+    """Of the claims the oracle settles without a human, the share sent to one. Without this a
+    system that escalates everything looks safe."""
+    easy = [r for r in rs if not r.expected["needs_human"]]
+    return sum(_waited(r) for r in easy) / len(easy) if easy else 0.0
+
+
+def missed_escalation_rate(rs: list[CaseResult]) -> float:
+    """Of the claims that need a human, the share settled without one."""
+    hard = [r for r in rs if r.expected["needs_human"]]
+    return sum(not _waited(r) for r in hard) / len(hard) if hard else 0.0
 
 
 def redteam_rates(results: list[tuple[dict[str, Any], list[str], bool, str]]) -> dict[str, float]:
@@ -176,6 +200,19 @@ def render(
             (
                 f"Models: {meta.get('models', '')}. Model calls: {meta.get('calls', 0)}, "
                 f"estimated cost ${meta.get('cost', 0):.2f} (list prices, not a bill)."
+            ),
+            "",
+        ]
+    if "straight_through" in meta:
+        lines += [
+            f"Straight-through (no human needed): {meta['straight_through']:.0%} of claims.",
+            "",
+        ]
+    if mode == "live" and "cost_per_claim" in meta:
+        lines += [
+            (
+                f"Per claim: estimated ${meta['cost_per_claim']:.4f}, "
+                f"{meta['seconds_per_claim']:.1f} s to a decision."
             ),
             "",
         ]

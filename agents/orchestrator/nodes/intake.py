@@ -41,10 +41,10 @@ def _continue_stored(claim: ClaimView, policy: Policy) -> dict[str, Any]:
         decision=claim.decision,  # type: ignore[arg-type]
         payout=claim.payout or 0,
         fraud_score=1.0 if claim.fraud_score is None else claim.fraud_score,
-        citations=[],
-        rationale="Continued from the stored decision; the original rationale is not stored.",
+        citations=claim.citations,
+        rationale="Continued from the stored decision; see the decision record for its rationale.",
         needs_human=escalated,
-        reasons=["continued_from_stored_decision"],
+        reasons=[*claim.reasons, "continued_from_stored_decision"],
     )
     return {
         "claim_id": claim.claim_id,

@@ -359,6 +359,8 @@ TABLES = {
     "PAYMENTS_TABLE": "claimcouncil-payments",
     "AUDIT_TABLE": "claimcouncil-audit-log",
     "WATCHLIST_TABLE": "claimcouncil-vendor-watchlist",
+    "RECORDS_TABLE": "claimcouncil-decision-records",
+    "CONTROLS_TABLE": "claimcouncil-controls",
 }
 
 
@@ -407,6 +409,8 @@ class World:
         self._make(TABLES["PAYMENTS_TABLE"], "claim_id")
         self._make(TABLES["AUDIT_TABLE"], "claim_id", "ts_seq")
         self._make(TABLES["WATCHLIST_TABLE"], "vendor_id")
+        self._make(TABLES["RECORDS_TABLE"], "claim_id", "seq")
+        self._make(TABLES["CONTROLS_TABLE"], "control_id")
         seed(self.db)
 
 

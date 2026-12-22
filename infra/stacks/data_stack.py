@@ -60,6 +60,9 @@ class DataStack(cdk.Stack):
         self.payments = table("Payments", "payments", "claim_id")
         self.audit_log = table("AuditLog", "audit-log", "claim_id", "ts_seq")  # append-only by IAM
         self.watchlist = table("Watchlist", "vendor-watchlist", "vendor_id")
+        # Decision records (ADR 0009): written with PutItem only, never updated or deleted by a role.
+        self.records = table("DecisionRecords", "decision-records", "claim_id", "seq")
+        self.controls = table("Controls", "controls", "control_id")  # autonomy setting (ADR 0010)
 
         # --- Aurora Serverless v2 PostgreSQL (KB vector store) -------------------
         # Isolated subnets, no NAT gateway. Access is via the RDS Data API only.

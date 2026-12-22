@@ -40,6 +40,8 @@ def stack():
         payments=data.payments,
         audit_log=data.audit_log,
         watchlist=data.watchlist,
+        records=data.records,
+        controls=data.controls,
         layer_code=lambda_.Code.from_asset(str(ROOT / "infra" / "layer")),  # no bundling in tests
     )
     return gw, Template.from_stack(gw)
@@ -246,3 +248,15 @@ def test_claims_function_can_query_only_the_by_claimant_index_for_create_claim(s
     assert {"ClaimsSystem" in s["role"] for s in queries} == {True, False}
     for s in queries:
         assert "by_claimant" in json.dumps(s["Resource"]), s
+
+
+def test_the_claims_tool_can_only_append_records_and_read_the_autonomy_setting(stack):
+    _, t = stack
+    granted: dict[str, set[str]] = {"DecisionRecords": set(), "Controls": set()}
+    for policy in resources(t, "AWS::IAM::Policy").values():
+        for st in policy["Properties"]["PolicyDocument"]["Statement"]:
+            actions = st["Action"] if isinstance(st["Action"], list) else [st["Action"]]
+            for name in granted:
+                if name in json.dumps(st["Resource"]):
+                    granted[name] |= set(actions)
+    assert granted == {"DecisionRecords": {"dynamodb:PutItem"}, "Controls": {"dynamodb:GetItem"}}

@@ -48,6 +48,8 @@ gateway = GatewayStack(
     payments=data.payments,
     audit_log=data.audit_log,
     watchlist=data.watchlist,
+    records=data.records,
+    controls=data.controls,
 )
 observability = ObservabilityStack(
     app,

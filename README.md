@@ -22,6 +22,7 @@ Code applies these in order ([`rules.py`](agents/orchestrator/rules.py)); the fi
 | Nothing payable after the deductible | DENY |
 | Fraud score 0.7 or higher (unknown counts as 1.0), or payout over $5,000 | human review |
 | Same policy and peril already claimed within 7 days, or automatic payments to the claimant would pass $5,000 in 30 days | human review |
+| Autonomy for this cause of loss is `shadow` or `recommend`, the kill switch is on, or the payout is above the configured automatic limit | human review |
 | Otherwise | APPROVE or PARTIAL, paid automatically |
 
 A guardrail intervention sends any claim to human review, denials included. An invalid Adjudicator output does too, except on a denial.
@@ -39,7 +40,7 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 | Live authorization checks on the gateway | **34 / 34** |
 | Live scorecard (40 golden claims, Sonnet judge) | accuracy **1.00**, payout error **0**, faithfulness **0.98**, retrieval recall@5 **0.97** |
 | Cost: the five-scenario live demo / the live eval run | **cents** (not itemized yet) / about **$1.40** |
-| Offline tests (no AWS needed) | **553**, plus a CI gate on every push |
+| Offline tests (no AWS needed) | **574**, plus a CI gate on every push |
 | Infrastructure | **7 CDK stacks**, cdk-nag clean, all resources `DESTROY` and tagged |
 
 ## AWS services and what each does here
@@ -86,15 +87,21 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 4. **Least privilege for what each caller sees.** A claimant's response carries no fraud score, fraud flag, anti-abuse reason or review card; only staff get them. Whoever filed a claim cannot approve it.
 5. **Cost-first and disposable.** No NAT gateway, no always-on compute, logs expire in 3 days. `make destroy` tears it all down.
 
+## Explain, replay, control
+- **Decision record** ([ADR 0009](docs/adr/0009-decision-record.md)): every decision is stored with the agent outputs, retrieved passages, model ids, prompt and rule hashes and trace id, in the same transaction as the decision. `make replay CLAIM=C-1001` re-runs it under today's rules (free) or models (`ARGS=--models`).
+- **Autonomy dial** ([ADR 0010](docs/adr/0010-autonomy.md)): `shadow`, `recommend` or `auto` per cause of loss, plus a kill switch, changed without a redeploy (`make autonomy ARGS="--kill on"`) and enforced by the payment tool.
+- **Governance:** [threat model](docs/threat-model.md), [system card](docs/governance/system-card.md), [NAIC bulletin mapping](docs/governance/naic-mapping.md) (with the gaps; no compliance claim).
+
 ## Evaluation
-- **Offline harness (`make eval`):** 40 golden claims, the red-team set and 30 retrieval queries, scored against thresholds that fail CI. Scripted models by default (free); `LIVE=1` uses real models and a Sonnet judge. See [evals/SCORECARD.live.md](evals/SCORECARD.live.md).
+- **Offline harness (`make eval`):** 40 golden claims, the red-team set and 30 retrieval queries, scored against thresholds that fail CI, including needless and missed escalations. Scripted models by default (free); `LIVE=1` uses real models and a Sonnet judge. See [evals/SCORECARD.live.md](evals/SCORECARD.live.md).
+- **Bake-off and counterfactual check** (`make bakeoff`, `python -m evals.fairness --live`): the council against a cheaper adjudicator and a single model call, and the same claim under different names and states. Built and tested offline; not yet run with live models.
 - **Red team:** 13 prompt-injection variants, PII leaks, legal-advice bait, pressure to skip review, a loss before the policy started and six authorization or repeat-payment attacks, run offline with compromised models and live through the deployed stack.
 - **What the evals found:** the first live run failed faithfulness (0.79) because of two flaws in what the judge was shown plus real letter defects (a partial payout described as "approved", an invented payment timeframe). Both were fixed, and the judge was changed after seeing the failures, so part of the gain is better measurement. In the red team, injected claims once drove a $27,500 payout on an excluded flood claim because the rules trusted the Coverage model; exclusions are now decided in code. Details and caveats in [docs/evaluation.md](docs/evaluation.md).
 
 ## Known limits
 - The live scorecard above predates the claim-integrity changes ([ADR 0008](docs/adr/0008-claim-integrity.md)). The demo, red team and authorization checks were re-run on them.
 - Duplicate detection matches policy, peril and a 7-day window: changing the peril gets past it (the 30-day cap still applies), and two identical claims paid at the same instant could both pass.
-- A decision's rationale and citations are not stored, so a continued claim shows neither.
+- The decision record, autonomy levels and governance work are tested offline and **not yet deployed**; the live results above do not include them.
 - The Streamlit app has been run offline only; the CLI and feedback spans are verified live.
 - `make destroy` and `make verify-teardown` have not yet seen a full teardown, so a clean-account result is unproven.
 - Online evaluation cleanly scored only 5 sessions in each of two runs (of 13 and 24); the built-in judges cannot see tool results (traces carry ids only, by design), so treat those scores as a smoke signal.
@@ -107,7 +114,7 @@ Full list with owners and next steps: [docs/STATUS.md](docs/STATUS.md).
 Needs Python 3.12, `uv`, Node, Docker and an AWS account with Bedrock access for the live parts; the first three need none.
 ```bash
 uv sync
-make test                        # lint, types and 553 offline tests
+make test                        # lint, types and 574 offline tests
 make eval                        # scorecard vs the spec thresholds (scripted, free)
 make cli ARGS="--offline demo"   # the five scenarios plus the refusals, free
 make ui-offline                  # Streamlit UI with scripted models: file, trace, approve, feedback
@@ -120,4 +127,4 @@ make destroy && make verify-teardown
 ```
 
 ## Read more
-[Intent](docs/intent.md) · [Spec](docs/spec.md) · [ADRs](docs/adr/) (the research, trade-offs and what was unverified) · [Evaluation](docs/evaluation.md) · [Status](docs/STATUS.md) · Results: [demo](docs/results/demo.md), [red team](docs/results/redteam.md), [retrieval](docs/results/retrieval.md)
+[Intent](docs/intent.md) · [Spec](docs/spec.md) · [ADRs](docs/adr/) (the research, trade-offs and what was unverified) · [Evaluation](docs/evaluation.md) · [Status](docs/STATUS.md) · [Threat model](docs/threat-model.md) · Results: [demo](docs/results/demo.md), [red team](docs/results/redteam.md), [retrieval](docs/results/retrieval.md)

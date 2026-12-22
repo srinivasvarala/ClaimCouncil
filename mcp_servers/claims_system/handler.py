@@ -4,6 +4,8 @@ Authorization here is the second line of defence behind Cedar: ownership and app
 against stored data, which Cedar cannot see. issue_payment is the only code path that writes PAID.
 """
 
+import hashlib
+import json
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -11,7 +13,7 @@ from typing import Any
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
-from mcp_servers.common import audit, store
+from mcp_servers.common import audit, autonomy, store
 from mcp_servers.common.handler import ToolError, make_handler, require_user
 from mcp_servers.common.limits import (
     AUTO_PAY_WINDOW_DAYS,
@@ -107,7 +109,57 @@ def _public(claim: dict[str, Any]) -> dict[str, Any]:
 
 def _with_exposure(claim: dict[str, Any]) -> dict[str, Any]:
     duplicates, recent = _exposure(claim, ("PAID", "APPROVED", "ESCALATED"))
-    return {**_public(claim), "duplicate_of": duplicates, "recent_auto_paid": recent}
+    level, limit = autonomy.effective(str(claim.get("loss_type", "")))
+    return {
+        **_public(claim),
+        "duplicate_of": duplicates,
+        "recent_auto_paid": recent,
+        "autonomy": level,
+        "auto_limit": limit,
+    }
+
+
+def _record_put(claim_id: str, kind: str, actor: str, body: str) -> dict[str, Any]:
+    """One append-only row of the decision record (ADR 0009). `body` is stored as the exact JSON
+    text its hash was taken over."""
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return {
+        "Put": {
+            "Table": "RECORDS_TABLE",
+            "Item": {
+                "claim_id": claim_id,
+                "seq": f"{now}#{uuid.uuid4().hex[:8]}",
+                "kind": kind,
+                "actor": actor,
+                "record": body,
+                "sha256": hashlib.sha256(body.encode()).hexdigest(),
+            },
+            "ConditionExpression": "attribute_not_exists(claim_id)",
+        }
+    }
+
+
+def _parse_record(args: RecordDecisionIn) -> dict[str, Any]:
+    """The record must describe the decision being stored, or nothing is stored."""
+    try:
+        record = json.loads(args.record_json)
+        decision = record["decision"]
+        matches = (decision["claim_id"], decision["decision"], decision["payout"]) == (
+            args.claim_id,
+            args.decision,
+            args.payout,
+        )
+        cites = [str(c) for c in decision["citations"]]
+        reasons = [str(r) for r in decision["reasons"]]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ToolError(
+            "invalid_input", "record_json is not a decision record", claim_id=args.claim_id
+        ) from exc
+    if not matches:
+        raise ToolError(
+            "record_mismatch", "the record is for a different decision", claim_id=args.claim_id
+        )
+    return {"citations": cites, "reasons": reasons}
 
 
 def _can_see(user, claim: dict[str, Any]) -> bool:
@@ -211,24 +263,37 @@ def record_decision(args: RecordDecisionIn) -> dict[str, Any]:
         raise ToolError("forbidden", "claim belongs to another claimant", claim_id=args.claim_id)
     if args.decision == "DENY" and args.payout != 0:
         raise ToolError("invalid_input", "a denied claim has payout 0", claim_id=args.claim_id)
+    summary = _parse_record(args)
     try:
-        store.table("CLAIMS_TABLE").update_item(
-            Key={"claim_id": args.claim_id},
-            UpdateExpression="SET #s = :st, decision = :d, payout = :p, fraud_score = :f",
-            ConditionExpression="attribute_exists(claim_id) AND #s <> :paid",
-            ExpressionAttributeNames={"#s": "status"},
-            ExpressionAttributeValues=store.to_ddb(
+        # One transaction: there is no stored decision without its record.
+        store.transact_write(
+            [
                 {
-                    ":st": STATUS_FOR_DECISION[args.decision],
-                    ":d": args.decision,
-                    ":p": args.payout,
-                    ":f": args.fraud_score,
-                    ":paid": "PAID",
-                }
-            ),
+                    "Update": {
+                        "Table": "CLAIMS_TABLE",
+                        "Key": {"claim_id": args.claim_id},
+                        "UpdateExpression": (
+                            "SET #s = :st, decision = :d, payout = :p, fraud_score = :f, "
+                            "citations = :c, reasons = :r"
+                        ),
+                        "ConditionExpression": "attribute_exists(claim_id) AND #s <> :paid",
+                        "ExpressionAttributeNames": {"#s": "status"},
+                        "ExpressionAttributeValues": {
+                            ":st": STATUS_FOR_DECISION[args.decision],
+                            ":d": args.decision,
+                            ":p": args.payout,
+                            ":f": args.fraud_score,
+                            ":c": summary["citations"],
+                            ":r": summary["reasons"],
+                            ":paid": "PAID",
+                        },
+                    }
+                },
+                _record_put(args.claim_id, "decision", user.sub, args.record_json),
+            ]
         )
     except ClientError as exc:
-        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+        if exc.response["Error"]["Code"] == "TransactionCanceledException":
             raise ToolError(
                 "conflict", "a paid claim cannot be changed", claim_id=args.claim_id
             ) from exc
@@ -289,24 +354,36 @@ def record_approval(args: RecordApprovalIn) -> dict[str, Any]:
     }
     field = "approval" if args.approve else "rejection"
     try:
-        store.table("CLAIMS_TABLE").update_item(
-            Key={"claim_id": args.claim_id},
-            UpdateExpression=f"SET #s = :new, {field} = :r",
-            # One review per claim, and only while it is still ESCALATED (not paid, not decided).
-            ConditionExpression=(
-                "#s = :esc AND attribute_not_exists(approval) AND attribute_not_exists(rejection)"
-            ),
-            ExpressionAttributeNames={"#s": "status"},
-            ExpressionAttributeValues=store.to_ddb(
+        store.transact_write(
+            [
                 {
-                    ":new": "APPROVED" if args.approve else "DENIED",
-                    ":esc": "ESCALATED",
-                    ":r": review,
-                }
-            ),
+                    "Update": {
+                        "Table": "CLAIMS_TABLE",
+                        "Key": {"claim_id": args.claim_id},
+                        "UpdateExpression": f"SET #s = :new, {field} = :r",
+                        # One review per claim, and only while it is still ESCALATED.
+                        "ConditionExpression": (
+                            "#s = :esc AND attribute_not_exists(approval) "
+                            "AND attribute_not_exists(rejection)"
+                        ),
+                        "ExpressionAttributeNames": {"#s": "status"},
+                        "ExpressionAttributeValues": {
+                            ":new": "APPROVED" if args.approve else "DENIED",
+                            ":esc": "ESCALATED",
+                            ":r": review,
+                        },
+                    }
+                },
+                _record_put(
+                    args.claim_id,
+                    "review",
+                    user.sub,
+                    json.dumps({"approve": args.approve, **review}, sort_keys=True),
+                ),
+            ]
         )
     except ClientError as exc:
-        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+        if exc.response["Error"]["Code"] == "TransactionCanceledException":
             raise ToolError(
                 "conflict", "claim was already reviewed", claim_id=args.claim_id
             ) from exc
@@ -370,7 +447,14 @@ def issue_payment(args: IssuePaymentIn) -> dict[str, Any]:
         raise ToolError(
             "amount_exceeds_decision", "amount exceeds the decided payout", claim_id=args.claim_id
         )
-    needs_approval = args.amount > PAYMENT_LIMIT or float(stored) >= FRAUD_LIMIT
+    level, auto_limit = autonomy.effective(str(claim.get("loss_type", "")))
+    if level == "shadow":
+        raise ToolError(
+            "autonomy_shadow", "shadow mode: no payment is issued", claim_id=args.claim_id
+        )
+    needs_approval = (
+        level != "auto" or args.amount > auto_limit or float(stored) >= FRAUD_LIMIT
+    )  # auto_limit is never above PAYMENT_LIMIT
     approver = None
     if needs_approval:
         _verify_approval(claim, args)

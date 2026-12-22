@@ -12,6 +12,7 @@ Governed multi-agent insurance claims adjudication on Amazon Bedrock AgentCore +
 - AWS CDK (Python), region `us-east-1`
 - Bedrock AgentCore (Runtime, Gateway, Identity, Memory, Policy, Evaluations, Observability)
 - LangGraph for orchestration, our own `GatewayClient` (JSON-RPC over httpx) for MCP because `langchain-mcp-adapters` is archived (ADR 0004), A2A for the Fraud agent
+- Every decision is written with its record (ADR 0009); autonomy levels and the kill switch live in the controls table, which no agent role may touch (ADR 0010). `make replay`, `make autonomy`, `make bakeoff` (paid).
 - Bedrock models, cost-tiered (Nova Lite / Claude Haiku workers; Sonnet only for Adjudicator and eval judge). Model IDs live in `config/models.yaml`
 - Bedrock KB on Aurora Serverless v2 pgvector (hybrid search), DynamoDB on-demand, S3, Lambda, Cognito
 - Cedar for tool-level policy, Bedrock Guardrails (incl. Automated Reasoning)

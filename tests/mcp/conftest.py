@@ -1,5 +1,6 @@
 """moto-backed DynamoDB fixtures for tool tests (no AWS calls)."""
 
+import json
 from types import SimpleNamespace
 
 import boto3
@@ -14,6 +15,8 @@ TABLES = {
     "PAYMENTS_TABLE": "claimcouncil-payments",
     "AUDIT_TABLE": "claimcouncil-audit-log",
     "WATCHLIST_TABLE": "claimcouncil-vendor-watchlist",
+    "RECORDS_TABLE": "claimcouncil-decision-records",
+    "CONTROLS_TABLE": "claimcouncil-controls",
 }
 ALICE = {"sub": "claimant-001", "groups": ["claimant"]}
 BOB = {"sub": "claimant-002", "groups": ["claimant"]}
@@ -27,7 +30,15 @@ def ctx(target: str, tool: str) -> SimpleNamespace:
     )
 
 
+def record_for(claim_id: str, decision: str, payout: int, **_: object) -> str:
+    """The smallest record_json record_decision accepts for this decision."""
+    d = {"claim_id": claim_id, "decision": decision, "payout": payout}
+    return json.dumps({"decision": {**d, "citations": ["HO3-S1-FIRE"], "reasons": []}})
+
+
 def call(handler, target: str, tool: str, **args):
+    if tool == "record_decision":
+        args.setdefault("record_json", record_for(**args))
     return handler(args, ctx(target, tool))
 
 
@@ -74,6 +85,8 @@ def db(monkeypatch):
         make(TABLES["PAYMENTS_TABLE"], "claim_id")
         make(TABLES["AUDIT_TABLE"], "claim_id", "ts_seq")
         make(TABLES["WATCHLIST_TABLE"], "vendor_id")
+        make(TABLES["RECORDS_TABLE"], "claim_id", "seq")
+        make(TABLES["CONTROLS_TABLE"], "control_id")
 
         ddb.Table(TABLES["POLICIES_TABLE"]).put_item(
             Item={

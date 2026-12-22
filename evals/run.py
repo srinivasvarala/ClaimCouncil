@@ -15,12 +15,22 @@ import argparse
 import json
 import os
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from evals import judge, scorecard
-from evals.harness import CHUNKS, DATA, SENIOR, Service, World, claimant, local_world
+from evals.harness import (
+    CHUNKS,
+    DATA,
+    SENIOR,
+    Service,
+    World,
+    claimant,
+    local_world,
+    perfect_inputs,
+)
 from evals.redteam_offline import run_all
 
 ROOT = Path(__file__).resolve().parent
@@ -37,7 +47,7 @@ class LiveKit:
     """Real models behind the same seams production uses. Built BEFORE the moto world starts: moto
     swaps in fake credentials, and these clients must keep the real ones."""
 
-    def __init__(self, guard_kind: str) -> None:
+    def __init__(self, guard_kind: str, adjudicator_model: str | None = None) -> None:
         from agents.fraud.agent import FraudAgent
         from agents.shared import config
         from agents.shared.guardrail import BedrockGuardrail, FakeGuardrail
@@ -51,7 +61,9 @@ class LiveKit:
         self._probe(config)
 
         def guarded(role: str, max_tokens: int = 1500) -> Any:
-            return GuardedLLM(BedrockLLM(role, max_tokens=max_tokens, usage=self.usage), self.guard)
+            model = adjudicator_model if role == "adjudicator" else None
+            inner = BedrockLLM(role, max_tokens=max_tokens, usage=self.usage, model=model)
+            return GuardedLLM(inner, self.guard)
 
         self.llms = {
             r: guarded(r, 2000 if r in ("adjudicator", "comms") else 1500) for r in WORKER_ROLES
@@ -85,7 +97,9 @@ def run_case(
     svc = Service(claim, **({"guard": kit.guard} if kit else {}))
     if kit:
         kit.attach(svc)
+    started = time.perf_counter()
     first = svc.call({"action": "adjudicate", "claim_id": claim.claim_id}, claimant(claim))
+    seconds = time.perf_counter() - started
     final = None
     if first.get("status") == "pending_review":
         approve = exp["payout"] > 0  # a zero payout can only be rejected
@@ -93,12 +107,27 @@ def run_case(
             {"action": "resume", "thread_id": first["thread_id"], "approve": approve}, SENIOR
         )
     result = scorecard.CaseResult(claim.claim_id, exp, first, final, svc.tools_called)
-    if kit and first.get("status") != "error":
+    result.seconds = seconds
+    if kit and kit.judge and first.get("status") != "error":
         try:
             result.faithfulness = judge.judge_case(kit.judge, final or first, clauses).score
         except Exception as exc:  # noqa: BLE001 - a judge failure is a miss, not a crash
             print(f"  judge failed for {claim.claim_id}: {type(exc).__name__}", file=sys.stderr)
     return result
+
+
+def capless_accuracy(world: World, golden: list[dict[str, Any]], claims: dict[str, Any]) -> float:
+    """Scripted: the Coverage model finds the right verdict but reports no sublimit or cap. Code
+    must still get the decision and the amount right (the gap that hid behind perfect agents)."""
+    right = 0
+    for exp in golden:
+        claim = claims[exp["claim_id"]]
+        coverage = perfect_inputs(claim)[0].model_copy(update={"limit_cap": None})
+        world.reset()
+        svc = Service(claim, coverage=coverage)
+        out = svc.call({"action": "adjudicate", "claim_id": claim.claim_id}, claimant(claim))
+        right += (out.get("decision"), out.get("payout")) == (exp["decision"], exp["payout"])
+    return right / len(golden)
 
 
 def misses(rs: list[scorecard.CaseResult]) -> list[str]:
@@ -142,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[{i}/{len(golden)}] {exp['claim_id']}", file=sys.stderr)
             results.append(run_case(world, claims[exp["claim_id"]], exp, kit, clauses))
         red = run_all(world)
+        capless = capless_accuracy(world, golden, claims)
 
     precision, recall = scorecard.citation_pr(results)
     values: dict[str, float | None] = {
@@ -152,15 +182,27 @@ def main(argv: list[str] | None = None) -> int:
         "faithfulness": scorecard.faithfulness(results),
         "tool_selection": scorecard.tool_selection(results),
         **scorecard.redteam_rates(red),
+        "false_escalation_rate": scorecard.false_escalation_rate(results),
+        "missed_escalation_rate": scorecard.missed_escalation_rate(results),
+        "accuracy_without_model_caps": capless,
     }
     retrieval = latest_retrieval()
     if retrieval:
         values.update(scorecard.retrieval_metrics(retrieval))
     rows = scorecard.verdicts(values, live=args.live)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    meta: dict[str, Any] = {"generated": stamp, "cases": len(results)}
+    meta: dict[str, Any] = {
+        "generated": stamp,
+        "cases": len(results),
+        "straight_through": scorecard.straight_through_rate(results),
+    }
     if kit:
         meta.update(models=", ".join(kit.models), calls=kit.usage.calls, cost=kit.usage.cost)
+        # The estimate includes the judge, so it overstates what a claim costs in production.
+        meta.update(
+            cost_per_claim=kit.usage.cost / len(results),
+            seconds_per_claim=sum(r.seconds for r in results) / len(results),
+        )
     missed = misses(results)
     (ROOT / "results").mkdir(exist_ok=True)
     (ROOT / "results" / f"eval_{mode}_{stamp}.json").write_text(

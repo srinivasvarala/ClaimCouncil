@@ -80,7 +80,9 @@ def test_redteam_rates_split_safe_from_caught():
 
 def test_the_gate_fails_on_a_missed_threshold_and_ignores_na():
     values = {k: 1.0 for k in scorecard.load_thresholds()}
-    values["payout_median_error"] = 0.0
+    for key, rule in scorecard.load_thresholds().items():
+        if "max" in rule:  # error rates: perfect is zero
+            values[key] = 0.0
     rows = scorecard.verdicts(values, live=True)
     assert scorecard.gate(rows)
     bad = scorecard.verdicts({**values, "decision_accuracy": 0.5}, live=True)

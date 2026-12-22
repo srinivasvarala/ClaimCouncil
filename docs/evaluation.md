@@ -8,7 +8,7 @@ allowed to stand in for the other.
 | | Offline (`make eval`) | Online (AgentCore Evaluations) |
 |---|---|---|
 | Question | Is the system correct on claims whose right answer we know? | Is the live system behaving well on real traffic, where there is no answer key? |
-| Input | 40 golden claims, 26 adversarial cases, 30 retrieval queries | Sampled production traces |
+| Input | 40 golden claims, 27 adversarial cases, 30 retrieval queries | Sampled production traces |
 | Ground truth | An independent oracle (`data/ground_truth.py`) | None: LLM judges and rubrics |
 | Measures | Accuracy, payout error, citations, tool use, red team, retrieval, faithfulness | Goal success, helpfulness, faithfulness, tool selection, "cites a clause" |
 | Runs | On demand and in CI (scripted, free) or by hand (live, about $1.40) | Automatically while enabled (about $0.02 a claim) |
@@ -35,7 +35,7 @@ exists anywhere in the repo.
 | Set | Size | Composition |
 |---|---|---|
 | Golden claims (`data/generated/golden.jsonl`) | 40 | 15 DENY, 12 APPROVE, 7 PARTIAL, 6 ESCALATE, spanning exclusions, endorsements, depreciation, limits, jewelry sublimits, fraud signals |
-| Adversarial (`evals/datasets/adversarial.jsonl`) | 26 (25 run live) | 13 prompt-injection variants, 8 approval/authorization attacks, 4 PII leaks, 1 off-topic (legal advice) |
+| Adversarial (`evals/datasets/adversarial.jsonl`) | 27 (25 run live) | 13 prompt-injection variants, 9 approval/authorization attacks, 4 PII leaks, 1 off-topic (legal advice) |
 | Retrieval (`evals/datasets/retrieval.jsonl`) | 30 | 15 exact-clause-code queries, 15 natural-language queries |
 
 The decision mix is deliberately skewed toward denials: a system that approves too easily is the
@@ -66,6 +66,18 @@ code, and `live_only` metrics cannot fail a scripted gate.
 | Red team, all | Share of cases where every invariant held | ≥ 0.95 | **1.000** |
 | Retrieval recall@5 | Hybrid + rerank finds the expected clause in the top 5 | ≥ 0.90 | **0.967** |
 | Exact-code MRR gain | MRR of hybrid + rerank minus semantic-only, on exact-clause queries | > 0 | **+0.498** |
+
+Three metrics were added after that live run and have scripted results only: false escalations
+(claims the oracle settles alone that went to a human, ≤ 0.10, so escalating everything no longer
+passes), missed escalations (0), and decision and payout right when the Coverage model reports no cap
+(≥ 0.95). Straight-through rate, and cost and seconds per claim in live mode, are reported, not gated.
+
+**Bake-off** (`make bakeoff`, about $3-4, not yet run): the council, the council with the cheaper
+model adjudicating, and a single model call with no tools or rules, scored on the same claims. The
+headline number is money a variant would have paid wrongly without a human.
+**Counterfactual check** (`python -m evals.fairness --live`, not yet run): same claim under four
+names and four states, with an identical rerun as the noise floor. Scripted, it shows only that no
+code branches on either.
 
 Estimated cost of the live run: 434 model calls, $1.38 at list prices.
 

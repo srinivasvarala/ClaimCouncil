@@ -96,6 +96,12 @@ class ClaimView(Claim):
     # Computed by the claims-system tool from stored claims, never taken from the caller.
     duplicate_of: list[str] = Field(default_factory=list)
     recent_auto_paid: int = 0
+    # The autonomy setting for this cause of loss (ADR 0010), also from the tool.
+    autonomy: Literal["shadow", "recommend", "auto"] = "auto"
+    auto_limit: int | None = None
+    # Stored with the decision, so a continued claim can still say why.
+    citations: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
 
 
 class IntakeResult(Strict):

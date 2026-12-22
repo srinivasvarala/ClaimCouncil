@@ -11,6 +11,7 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from agents.orchestrator import record
 from agents.orchestrator.nodes.adjudicate import make_adjudicate
 from agents.orchestrator.nodes.comms import make_comms
 from agents.orchestrator.nodes.coverage import make_coverage
@@ -29,7 +30,7 @@ def make_commit(deps: Deps):
     def commit_decision(state: ClaimState) -> dict[str, Any]:
         decision = FinalDecision.model_validate(state["decision"])
         try:
-            stored = deps.commit(decision)
+            stored = deps.commit(decision, record.build(state))
         except Exception as exc:  # noqa: BLE001 - nothing proceeds without a stored decision
             return halt("commit_decision", why(exc))
         return event("commit_decision", "recorded", status=str(stored.get("status")))

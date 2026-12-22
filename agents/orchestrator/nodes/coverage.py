@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from agents.orchestrator.record import trim_evidence
 from agents.orchestrator.state import ClaimState, Deps, event, flag, why
 from agents.shared.guardrail import GuardrailIntervened
 from agents.shared.llm import Tool
@@ -41,12 +42,14 @@ def make_coverage(deps: Deps):
         policy = Policy.model_validate(state["policy"])
         seen: set[str] = set()
         retrieved: list[str] = []
+        evidence: list[dict[str, str]] = []
 
         def search(args: dict[str, Any]) -> Any:
             hits = deps.search(args["query"], policy.state)
             for h in hits:
                 seen.update(CLAUSE_ID.findall(h["text"]))
                 retrieved.append(h["text"])
+                evidence.append({"source": str(h["source"]), "text": h["text"]})
             return [{"source": h["source"], "text": h["text"]} for h in hits]
 
         tool = Tool(
@@ -88,6 +91,7 @@ def make_coverage(deps: Deps):
             found = found.model_copy(update={"verdict": "unclear", "limit_cap": None})
         return {
             "coverage": found.model_dump(),
+            "evidence": trim_evidence(evidence),
             **event(
                 "coverage",
                 "ok",

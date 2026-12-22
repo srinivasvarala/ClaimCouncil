@@ -47,6 +47,11 @@ def test_the_precommit_hooks_match_the_ci_tools():
     assert {"gitleaks", "ruff", "ruff-format"} <= hooks
 
 
-def test_the_only_accepted_advisory_is_the_documented_pillow_one():
-    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-    assert text.count("--ignore-vuln") == 1 and "GHSA-rr9w-vmjp-9cg9" in text
+def test_the_only_accepted_advisory_is_the_documented_pillow_one_on_the_audit_step():
+    steps = [s for j in CI["jobs"].values() for s in j["steps"] if "run" in s]
+    ignores = [
+        (s["run"].strip(), s["run"].count("--ignore-vuln"))
+        for s in steps
+        if "--ignore-vuln" in s["run"]
+    ]
+    assert ignores == [("uv run pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9", 1)]

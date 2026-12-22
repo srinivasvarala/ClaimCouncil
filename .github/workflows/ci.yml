@@ -38,7 +38,8 @@ jobs:
         # One advisory is accepted on purpose: GHSA-rr9w-vmjp-9cg9 (pillow ImageMath crash on a
         # crafted TIFF). Pillow arrives only through streamlit (the local-only `ui` group, never in
         # the agent images or Lambdas), nothing here calls ImageMath, and no fixed release exists
-        # yet. Remove the flag once pillow ships a fix; any other advisory still fails the build.
+        # yet. Added 2026-12-22: re-check when pillow ships a release after 13.0.0, then remove the
+        # flag (a streamlit upgrade pulls it in). Any other advisory still fails the build.
         run: uv run pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - name: Tests
         run: uv run pytest -q

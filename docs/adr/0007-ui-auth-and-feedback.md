@@ -44,16 +44,20 @@ project rule is no always-on compute.
 - Feedback never changes a claim or a payment.
 
 ## Known limits
-- (Fixed after the first live run, deployed and checked live.) The Runtime used to return the
-  review card (fraud score, adjudicator rationale), the fraud numbers in the audit trail and the
-  fraud reason codes to whoever filed the claim. `redact_for` now removes them for anyone who is not
-  staff (adjuster, senior adjuster, siu), and a new read-only `status` action lets staff fetch the
-  full view of a thread they may read. The UI keeps the claimant's and the staff views apart so
-  switching roles cannot mix them.
 - The scripted offline models ignore claim text, so an offline FNOL runs as the seeded claim that
   shares its policy.
 - The session's temporary users exist only while it runs; if the process is killed hard, run
   `make seed APPLY=1` and delete users named `demo-ui-*@example.invalid`.
+- Redaction is by group: staff (adjuster, senior adjuster, siu) see fraud scores and the review card.
+  That is a deliberate policy, not a leak, but a staff token is the only thing separating the two views.
 
 ## Live verification (session 10)
 `ui.cli demo` against the deployed stack passed 5/5, with the claimant and the adjuster refused on all three paused claims and the senior adjuster's decisions the only path to money. Five `claim.feedback` spans appeared in the runtime log group with the expected attributes, and the temporary users were gone afterwards. Side effect: each CLI call uses its own runtime session, so one claim produces several sessions, which dilutes online evaluation (`evaluation.md` 2.4b).
+
+## History: a leak found by the first live run, fixed the same day
+The first live run showed the Runtime returned the review card (fraud score, adjudicator rationale),
+the fraud numbers in the audit trail and the fraud reason codes to whoever filed the claim; the UI
+only hid them client-side. `redact_for` now removes them for anyone who is not staff, and a
+read-only `status` action lets staff fetch the full view of a thread they may read. The UI keeps
+the claimant's and the staff views apart, so switching roles cannot mix them. Deployed, and checked
+live: the claimant's trace had a blank fraud row, the adjuster's showed the score.

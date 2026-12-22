@@ -48,8 +48,8 @@ flowchart LR
 A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → commit decision → (human review if escalated) → pay or close → letter`. Any denied tool call halts the run; nothing retries around a denial.
 
 ## Engineering practices
-- **Everything is CDK (Python):** five stacks, a least-privilege role per runtime, KMS-encrypted data, all resources `DESTROY` and tagged, and a cdk-nag AWS Solutions check on every synth with every suppression justified in code.
-- **Decisions are written down:** [five ADRs](docs/adr/) record the research, the trade-offs and what was unverified at the time, then the live results. The agents ADR also lists the bugs that only a real deploy found and how they were fixed.
+- **Everything is CDK (Python):** seven stacks, a least-privilege role per runtime, KMS-encrypted data, all resources `DESTROY` and tagged, and a cdk-nag AWS Solutions check on every synth with every suppression justified in code.
+- **Decisions are written down:** [seven ADRs](docs/adr/) record the research, the trade-offs and what was unverified at the time, then the live results. The agents ADR also lists the bugs that only a real deploy found and how they were fixed.
 - **Reviewed and fixed in the open:** an independent code review of the agent code found a cross-claimant data leak, stranded human reviews and client secrets visible in CloudFormation events; all three were fixed, tested and redeployed (see [ADR 0004](docs/adr/0004-agents-runtime-memory-identity.md)).
 - **Tests prove the controls:** agent tests use scripted models but the *real* tool Lambdas and the *real* Cedar policies (evaluated with cedarpy), so authorization results are genuine. A guard test fails the build if a secret or an account-numbered ARN reaches the repo, and the evaluation oracle is kept out of the agent images.
 - **CI gate on every push and pull request:** ruff, mypy, bandit, pip-audit, the full test suite, the scripted scorecard against the spec thresholds, `cdk synth` with cdk-nag and a gitleaks scan of the whole history, all without AWS credentials ([workflow](.github/workflows/ci.yml)).
@@ -63,7 +63,7 @@ A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → 
 | 2 | Hybrid RAG on a Knowledge Base, with a retrieval eval | Done |
 | 3 | MCP tools, AgentCore Gateway, Cedar policy, verified user identity | Done, 34 live checks |
 | 4 | LangGraph orchestrator, A2A Fraud agent, Memory, human approval | Done, 5/5 live scenarios |
-| 5 | Bedrock Guardrails (including Automated Reasoning) and an adversarial eval set | Built, tested offline and deployed once; live tuning paused ([ADR 0005](docs/adr/0005-guardrails.md)) |
+| 5 | Bedrock Guardrails (including Automated Reasoning) and an adversarial eval set | Deployed and verified live: demo 5/5, red team 23/23 with no money moved ([ADR 0005](docs/adr/0005-guardrails.md)) |
 | 6 | Observability (OpenTelemetry traces, CloudWatch dashboard), `make eval` scorecard with an LLM judge, AgentCore online evaluators | Deployed; traces and dashboard verified live, online evaluators deployed but off ([ADR 0006](docs/adr/0006-observability-evals.md)); the scripted scorecard passes ([SCORECARD](evals/SCORECARD.md)) |
 | 7 | CLI and Streamlit UI | Built. CLI and feedback verified live; Streamlit tested offline |
 

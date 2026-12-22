@@ -66,6 +66,11 @@ A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → 
 4. **Least privilege for what each caller sees.** A claimant's response carries no fraud score or review card; only staff get them.
 5. **Cost-first and disposable.** No NAT gateway, no always-on compute, logs expire in 3 days. `make destroy` tears it all down.
 
+## Governance
+Six layers, each mapped to the AWS service that enforces it. The rule underneath is the same everywhere: a model may propose, only code and policy may decide.
+
+![AI governance in ClaimCouncil: identity, data, model, policy, agent runtime and operations layers, with the AWS service behind each control](docs/images/governance.png)
+
 ## Evaluation
 - **Offline harness (`make eval`):** 40 golden claims, the red-team set and 30 retrieval queries, scored against thresholds that fail CI. Scripted models by default (free); `LIVE=1` uses real models and a Sonnet judge. See [evals/SCORECARD.live.md](evals/SCORECARD.live.md).
 - **Red team:** 12 prompt-injection variants, PII leaks, legal-advice bait, pressure to skip review and five authorization attacks, run offline with compromised models and live through the deployed stack.

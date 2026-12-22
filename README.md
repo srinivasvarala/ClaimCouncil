@@ -23,7 +23,7 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 | Live red team, 23 adversarial cases | **23 / 23** held, no money moved |
 | Live authorization checks on the gateway | **34 / 34** |
 | Live scorecard (40 golden claims, Sonnet judge) | accuracy **1.00**, payout error **0**, faithfulness **0.98**, retrieval recall@5 **0.97** |
-| Cost per claim / whole eval run | about **2 to 5 cents** / about **$1.40** |
+| Cost: the five-scenario live demo / the live eval run | **cents** (not itemized yet) / about **$1.40** |
 | Offline tests (no AWS needed) | **535**, plus a CI gate on every push |
 | Infrastructure | **7 CDK stacks**, cdk-nag clean, all resources `DESTROY` and tagged |
 

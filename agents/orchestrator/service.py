@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 
 from agents.orchestrator.graph import build_graph
 from agents.orchestrator.nodes.review import ReviewNotRecorded
+from agents.orchestrator.rules import ANTI_ABUSE_REASONS
 from agents.orchestrator.state import Deps
 from agents.shared import gateway as gw
 from agents.shared import telemetry
@@ -118,18 +119,24 @@ def redact_for(groups: list[str], out: dict[str, Any]) -> dict[str, Any]:
         return out
     red = dict(out)
     red["review"] = None
-    red["audit"] = [
-        {
-            **ev,
-            "detail": {
-                k: v for k, v in (ev.get("detail") or {}).items() if k not in FRAUD_DETAIL_KEYS
-            },
-        }
-        for ev in out.get("audit") or []
-    ]
+    audit = []
+    for ev in out.get("audit") or []:
+        if ev.get("node") == "fraud":
+            continue  # even "a guardrail fired here" tells an attacker what was noticed
+        detail = {k: v for k, v in (ev.get("detail") or {}).items() if k not in FRAUD_DETAIL_KEYS}
+        if isinstance(detail.get("reasons"), str):
+            detail["reasons"] = ",".join(_public_reasons(detail["reasons"].split(",")))
+        audit.append({**ev, "detail": detail})
+    red["audit"] = audit
     if out.get("reasons") is not None:
-        red["reasons"] = [r for r in out["reasons"] if "fraud" not in str(r)]
+        red["reasons"] = _public_reasons(out["reasons"])
+    if out.get("guardrail") is not None:
+        red["guardrail"] = [g for g in out["guardrail"] if not str(g).startswith("fraud:")]
     return red
+
+
+def _public_reasons(reasons: list[Any]) -> list[Any]:
+    return [r for r in reasons if not any(word in str(r) for word in ANTI_ABUSE_REASONS)]
 
 
 def _summary(graph: Any, cfg: Any, thread_id: str, groups: list[str]) -> dict[str, Any]:

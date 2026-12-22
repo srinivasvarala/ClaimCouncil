@@ -5,7 +5,9 @@ import pytest
 
 from agents.orchestrator import rules
 from agents.shared.schemas import AdjudicatorProposal, ClaimView
+from data import clauses as oracle_clauses
 from data import generate
+from data.clauses import ENDORSEMENT_LIMITS
 from data.ground_truth import EXCLUDED
 from evals.harness import POLICIES
 from evals.harness import perfect_inputs as _inputs
@@ -117,3 +119,11 @@ def test_gradual_water_is_excluded_whatever_the_endorsements():
     seep = claim.model_copy(update={"loss_type": "water_gradual"})
     rich = policy.model_copy(update={"endorsements": ["HO-FL-01", "HO-EQ-01", "HO-SB-01"]})
     assert rules.excluded_by_policy(seep, rich) == ["HO3-S1-EXCL-SEEPAGE"]
+
+
+def test_the_cap_tables_match_the_oracle():
+    assert dict(rules.ENDORSEMENT_CAPS) == dict(ENDORSEMENT_LIMITS)
+    assert (rules.JEWELRY_SUBLIMIT, rules.JEWELRY_SCHEDULED_LIMIT) == (
+        oracle_clauses.JEWELRY_SUBLIMIT,
+        oracle_clauses.JEWELRY_SCHEDULED_LIMIT,
+    )

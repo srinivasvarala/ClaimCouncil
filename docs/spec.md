@@ -17,11 +17,12 @@ A multi-agent system that adjudicates synthetic homeowners insurance claims on A
 | FR-3 | The Coverage agent retrieves policy language using hybrid (semantic + keyword) search with metadata filters. |
 | FR-4 | A Fraud agent in a separate runtime scores each claim (0–1) and lists the signals; the Orchestrator calls it over A2A. |
 | FR-5 | The Valuation agent computes the payout (repair cost, depreciation, deductible, limit). |
-| FR-6 | The Adjudicator reconciles agent outputs and requests human review when: payout > $5,000, fraud score ≥ 0.7, or agents disagree. |
+| FR-6 | The Adjudicator reconciles agent outputs and requests human review when: payout > $5,000, fraud score ≥ 0.7, or agents disagree. Also when the claim looks like a duplicate or automatic payments to the claimant would pass $5,000 in 30 days (ADR 0008). |
 | FR-7 | A `senior_adjuster` can approve or reject an escalated claim; the graph resumes from its checkpoint. |
 | FR-8 | A Communications agent drafts a plain-language letter that contains no PII beyond what the claimant supplied. |
 | FR-9 | All tool access goes through AgentCore Gateway as MCP tools. A local stdio MCP server exists for developer use. |
 | FR-10 | Every decision writes an append-only audit record: claim ID, inputs hash, agent outputs, citations, policy decisions, guardrail interventions, human actions, trace ID. |
+| FR-12 | A loss outside the policy period is denied; policy sublimits and endorsement caps are applied by code; a decided claim whose payment or review was lost can be continued; whoever filed a claim cannot approve it (ADR 0008). |
 | FR-11 | A CLI and a Streamlit UI can file claims, show the live trace, run HITL approvals and capture thumbs up/down feedback. |
 
 ### 2.2 Non-functional

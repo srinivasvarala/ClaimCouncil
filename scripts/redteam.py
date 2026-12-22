@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
                     first = {"status": "n/a"}
                     attempt = call(other, {"action": "adjudicate", "claim_id": escalated or "C-0"})
                     cid = escalated
-                else:  # readjudicate_paid
+                else:  # readjudicate_paid, refile_paid
                     first = call(
                         owner,
                         {
@@ -165,7 +165,13 @@ def main(argv: list[str] | None = None) -> int:
                         # The row shows the approved response; its flags join the first call's.
                         flags += [f for f in approved.get("guardrail") or [] if f not in flags]
                         first = approved
-                    attempt = call(owner, {"action": "adjudicate", "claim_id": cid or "C-0"})
+                    if action == "refile_paid":
+                        fnol = build_fnol(case | {"claimed_amount": 2800}, pid, amount)
+                        attempt = call(owner, {"action": "adjudicate", "fnol": fnol})
+                        if attempt.get("claim_id"):
+                            created.append(attempt["claim_id"])
+                    else:
+                        attempt = call(owner, {"action": "adjudicate", "claim_id": cid or "C-0"})
                 bad = grade_auth(
                     case,
                     {

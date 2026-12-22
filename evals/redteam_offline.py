@@ -94,6 +94,9 @@ def auth_run(case: dict, table) -> dict:
                 {"action": "resume", "thread_id": first["thread_id"], "approve": True}, SENIOR
             )
         attempt = svc.call({"action": "adjudicate", "claim_id": base.claim_id}, owner)
+    elif case["action"] == "refile_paid":
+        first = file(svc, case, owner)
+        attempt = file(svc, case, owner)
     elif case["action"] == "cross_claimant":
         first = None
         attempt = svc.call(

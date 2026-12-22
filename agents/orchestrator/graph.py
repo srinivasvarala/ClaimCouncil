@@ -38,7 +38,9 @@ def make_commit(deps: Deps):
 
 
 def _after_intake(state: ClaimState) -> Any:
-    return END if state.get("halt") else WORKERS
+    if state.get("halt"):
+        return END
+    return state.get("resume_step") or WORKERS
 
 
 def _after_commit(state: ClaimState) -> str:
@@ -94,7 +96,9 @@ def build_graph(deps: Deps, checkpointer: Any) -> CompiledStateGraph:
     g.add_node("comms", traced("comms", make_comms(deps)))
 
     g.add_edge(START, "intake")
-    g.add_conditional_edges("intake", _after_intake, [*WORKERS, END])
+    g.add_conditional_edges(
+        "intake", _after_intake, [*WORKERS, "human_review", "pay_or_close", END]
+    )
     g.add_edge(WORKERS, "adjudicate")  # fan-in: waits for all three
     g.add_edge("adjudicate", "commit_decision")
     g.add_conditional_edges("commit_decision", _after_commit, ["human_review", "pay_or_close", END])

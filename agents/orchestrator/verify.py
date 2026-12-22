@@ -13,10 +13,15 @@ def payable_base(valuation: Valuation, cap: int | None) -> int:
 
 
 def facts(
-    decision: FinalDecision, coverage: CoverageFinding | None, valuation: Valuation
+    decision: FinalDecision,
+    coverage: CoverageFinding | None,
+    valuation: Valuation,
+    cap: int | None = None,
 ) -> dict[str, int | float | bool]:
-    """The values of the Automated Reasoning policy's variables for this decision."""
-    cap = coverage.limit_cap if coverage and coverage.verdict == "covered" else None
+    """The values of the Automated Reasoning policy's variables for this decision. `cap` is the cap
+    the rules applied (rules.effective_cap); without it, the Coverage model's own."""
+    if cap is None and coverage and coverage.verdict == "covered":
+        cap = coverage.limit_cap
     return {
         "depreciatedValue": valuation.depreciated_value,
         "policyLimit": valuation.limit,
@@ -26,18 +31,22 @@ def facts(
         "payableBase": payable_base(valuation, cap),
         "payout": decision.payout,
         "fraudScore": decision.fraud_score,
-        "causeExcluded": "cause_excluded" in decision.reasons,
+        # To the payout rules a loss outside the policy period is excluded like any other.
+        "causeExcluded": bool({"cause_excluded", "outside_policy_period"} & set(decision.reasons)),
         "denied": decision.decision == "DENY",
         "escalated": decision.decision == "ESCALATE",
     }
 
 
 def statement(
-    decision: FinalDecision, coverage: CoverageFinding | None, valuation: Valuation | None
+    decision: FinalDecision,
+    coverage: CoverageFinding | None,
+    valuation: Valuation | None,
+    cap: int | None = None,
 ) -> str | None:
     if valuation is None:
         return None
-    f = facts(decision, coverage, valuation)
+    f = facts(decision, coverage, valuation, cap)
     cap_text = (
         f"A coverage cap applies and the coverage cap is {f['coverageCap']} dollars."
         if f["hasCoverageCap"]

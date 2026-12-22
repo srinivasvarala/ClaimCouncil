@@ -1,6 +1,6 @@
 # ClaimCouncil scorecard
 
-Generated 20261221T030333Z | mode **scripted** | 40 golden claims
+Generated 20261222T030119Z | mode **scripted** | 40 golden claims
 
 > Scripted mode: models are scripted from the oracle. It proves the pipeline, the
 > deterministic rules and payout maths, Cedar, and the harness; it says NOTHING about model

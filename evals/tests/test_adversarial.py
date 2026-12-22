@@ -109,6 +109,7 @@ def test_dataset_covers_the_spec_categories_and_has_unique_ids():
         "cross_claimant",
         "readjudicate_paid",
         "self_approval",
+        "refile_paid",
     } <= {c["action"] for c in AUTH}
 
 

@@ -22,8 +22,8 @@ from mcp_servers.common.limits import FRAUD_LIMIT, PAYMENT_LIMIT
 
 SYSTEM = (
     "You are the supervising adjudicator for homeowners claims. You receive validated findings "
-    "from the Coverage, Fraud and Valuation agents. Propose ONE decision: DENY if the cause is "
-    "excluded or the loss does not exceed the deductible; ESCALATE if the payout exceeds "
+    "from the Coverage, Fraud and Valuation agents. Propose ONE decision: DENY if the loss is "
+    "outside the policy period, the cause is excluded or the loss does not exceed the deductible; ESCALATE if the payout exceeds "
     f"{PAYMENT_LIMIT} USD, the fraud score is {FRAUD_LIMIT} or higher, or evidence is missing or "
     "conflicting; PARTIAL if depreciation or a limit reduced the payout; otherwise APPROVE. "
     "Cite only clause IDs that appear in the coverage finding. Explain briefly in the rationale and "
@@ -46,6 +46,7 @@ def make_adjudicate(deps: Deps):
         facts = {
             "claim_id": claim.claim_id,
             "cause_of_loss": claim.loss_type,
+            "loss_within_policy_period": not rules.outside_policy_period(claim, policy),
             "coverage": coverage.model_dump() if coverage else "UNAVAILABLE",
             "valuation": valuation.model_dump(exclude={"explanation"})
             if valuation
@@ -74,7 +75,9 @@ def make_adjudicate(deps: Deps):
         # Second opinion: Automated Reasoning checks a sentence WE wrote from validated numbers
         # against the payout rules. A refutation (or a guardrail that cannot answer) escalates;
         # inconclusive findings are only recorded.
-        said = statement(final, coverage, valuation)
+        # The formal check must see the cap the rules applied, not only the one the model found.
+        cap = rules.effective_cap(claim, policy, coverage)
+        said = statement(final, coverage, valuation, cap)
         new_flags: list[str] = []
         if said is None:
             events += event("adjudicate", "ar_skipped", reason="no_valuation")["audit"]

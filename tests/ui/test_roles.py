@@ -47,7 +47,5 @@ def test_cli_trace_shows_fraud_numbers_to_staff_only(world):
     )
     parts = out.getvalue().split("\n")
     fraud_lines = [i for i, ln in enumerate(parts) if " fraud " in ln]
-    assert len(fraud_lines) == 3
-    assert "score=" not in parts[fraud_lines[0]]  # claimant
-    assert "score=" in parts[fraud_lines[1]]  # adjuster
-    assert "score=" not in parts[fraud_lines[2]]  # claimant again
+    assert len(fraud_lines) == 1  # the adjuster's; a claimant gets no fraud row at all
+    assert "score=" in parts[fraud_lines[0]]

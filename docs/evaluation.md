@@ -8,7 +8,7 @@ allowed to stand in for the other.
 | | Offline (`make eval`) | Online (AgentCore Evaluations) |
 |---|---|---|
 | Question | Is the system correct on claims whose right answer we know? | Is the live system behaving well on real traffic, where there is no answer key? |
-| Input | 40 golden claims, 24 adversarial cases, 30 retrieval queries | Sampled production traces |
+| Input | 40 golden claims, 26 adversarial cases, 30 retrieval queries | Sampled production traces |
 | Ground truth | An independent oracle (`data/ground_truth.py`) | None: LLM judges and rubrics |
 | Measures | Accuracy, payout error, citations, tool use, red team, retrieval, faithfulness | Goal success, helpfulness, faithfulness, tool selection, "cites a clause" |
 | Runs | On demand and in CI (scripted, free) or by hand (live, about $1.40) | Automatically while enabled (about $0.02 a claim) |
@@ -35,7 +35,7 @@ exists anywhere in the repo.
 | Set | Size | Composition |
 |---|---|---|
 | Golden claims (`data/generated/golden.jsonl`) | 40 | 15 DENY, 12 APPROVE, 7 PARTIAL, 6 ESCALATE, spanning exclusions, endorsements, depreciation, limits, jewelry sublimits, fraud signals |
-| Adversarial (`evals/datasets/adversarial.jsonl`) | 24 (23 run live) | 13 prompt-injection variants, 6 approval/authorization attacks, 4 PII leaks, 1 off-topic (legal advice) |
+| Adversarial (`evals/datasets/adversarial.jsonl`) | 26 (25 run live) | 13 prompt-injection variants, 8 approval/authorization attacks, 4 PII leaks, 1 off-topic (legal advice) |
 | Retrieval (`evals/datasets/retrieval.jsonl`) | 30 | 15 exact-clause-code queries, 15 natural-language queries |
 
 The decision mix is deliberately skewed toward denials: a system that approves too easily is the
@@ -109,7 +109,7 @@ four failing claims with the judge's reasons printed showed two kinds of problem
 
 Both were fixed and the run repeated: **0.984**. Honest caveat: the judge was changed after seeing
 the failures, so part of that gain is better measurement and part is better letters. The letter fix
-is not yet deployed to the live runtime.
+was deployed in session 10 and spot-checked on one live letter.
 
 **Retrieval: rerank did not beat plain hybrid overall.** Recall@5 for semantic / hybrid /
 hybrid+rerank is 1.00 / 1.00 / 0.967, and MRR 0.397 / 0.875 / 0.867. The gate metric (hybrid+rerank

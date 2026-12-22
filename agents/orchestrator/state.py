@@ -36,6 +36,7 @@ class ClaimState(TypedDict, total=False):
     guardrail: Annotated[
         list[str], operator.add
     ]  # "<node>:<code>" per intervention; any entry forces ESCALATE
+    resume_step: Literal["pay_or_close", "human_review"] | None  # continue a stored decision
     halt: str | None  # set when the run must stop; the reason is also audited
     outcome: str | None  # PAID, DENIED, REJECTED, PAYMENT_BLOCKED, HALTED, ...
     paid_amount: int | None

@@ -14,6 +14,7 @@ CLAUSES: dict[str, str] = {
     "HO3-S1-EXCL-FLOOD": "Flood and surface water are excluded unless endorsement HO-FL-01 applies.",
     "HO3-S1-EXCL-EARTHQUAKE": "Earth movement is excluded unless endorsement HO-EQ-01 applies.",
     "HO3-S1-EXCL-SEWER": "Sewer or drain backup is excluded unless endorsement HO-SB-01 applies.",
+    "HO3-S1-POLICY-PERIOD": "Only losses that happen during the policy period are covered.",
     "HO3-S1-DEDUCTIBLE": "The policy deductible is subtracted from every covered loss.",
     "HO3-S1-DEPRECIATION": "Contents are settled at actual cash value (depreciated) unless HO-RC-01 applies.",
     "HO3-S1-LIMIT-A": "Dwelling losses are limited to the Coverage A limit.",

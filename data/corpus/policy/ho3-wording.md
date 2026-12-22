@@ -48,6 +48,10 @@ We do not insure loss caused by earthquake, landslide, mudflow, sinkhole or othe
 
 We do not insure loss caused by water or sewage that backs up through sewers or drains, or overflows from a sump pump. Coverage is available only by endorsement HO-SB-01.
 
+## [HO3-S1-POLICY-PERIOD] Policy period
+
+This policy applies only to loss that happens during the policy period shown on the Declarations. We do not pay for loss that happened before the start date or after the end date.
+
 ## [HO3-S1-DEDUCTIBLE] Deductible
 
 We pay only the part of a covered loss that exceeds the deductible shown on the Declarations. The deductible is subtracted after depreciation and after any limit or sublimit is applied. If the loss does not exceed the deductible, we make no payment.

@@ -24,7 +24,7 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 | Live authorization checks on the gateway | **34 / 34** |
 | Live scorecard (40 golden claims, Sonnet judge) | accuracy **1.00**, payout error **0**, faithfulness **0.98**, retrieval recall@5 **0.97** |
 | Cost: the five-scenario live demo / the live eval run | **cents** (not itemized yet) / about **$1.40** |
-| Offline tests (no AWS needed) | **535**, plus a CI gate on every push |
+| Offline tests (no AWS needed) | **553**, plus a CI gate on every push |
 | Infrastructure | **7 CDK stacks**, cdk-nag clean, all resources `DESTROY` and tagged |
 
 ## AWS services and what each does here
@@ -77,6 +77,7 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 - **What the evals found:** the first live run failed faithfulness (0.79) because of two flaws in what the judge was shown plus real letter defects (a partial payout described as "approved", an invented payment timeframe). Both were fixed, and the judge was changed after seeing the failures, so part of the gain is better measurement. In the red team, injected claims once drove a $27,500 payout on an excluded flood claim because the rules trusted the Coverage model; exclusions are now decided in code. Details and caveats in [docs/evaluation.md](docs/evaluation.md).
 
 ## Known limits
+- The live results above predate the claim-integrity changes ([ADR 0008](docs/adr/0008-claim-integrity.md): policy period, duplicates, sublimits in code), which are tested offline and not yet deployed.
 - The Streamlit app has been run offline only; the CLI and feedback spans are verified live.
 - `make destroy` and `make verify-teardown` have not yet seen a full teardown, so a clean-account result is unproven.
 - Online evaluation cleanly scored only 5 sessions in each of two runs (of 13 and 24); the built-in judges cannot see tool results (traces carry ids only, by design), so treat those scores as a smoke signal.
@@ -89,7 +90,7 @@ Full list with owners and next steps: [docs/STATUS.md](docs/STATUS.md).
 Needs Python 3.12, `uv`, Node, Docker and an AWS account with Bedrock access for the live parts; the first three need none.
 ```bash
 uv sync
-make test                        # lint, types and 535 offline tests
+make test                        # lint, types and 553 offline tests
 make eval                        # scorecard vs the spec thresholds (scripted, free)
 make cli ARGS="--offline demo"   # the five scenarios plus the refusals, free
 make ui-offline                  # Streamlit UI with scripted models: file, trace, approve, feedback

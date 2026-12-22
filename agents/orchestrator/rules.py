@@ -33,6 +33,44 @@ EXCLUSIONS: dict[CauseOfLoss, tuple[str, str | None]] = {
 }
 
 
+# Caps the policy wording and endorsements set. Also a deliberate copy of data/clauses (drift test in
+# test_rules.py). Code applies these; the Coverage model's limit_cap can only lower a payout further.
+ENDORSEMENT_CAPS: dict[str, int] = {"HO-FL-01": 50_000, "HO-EQ-01": 100_000, "HO-SB-01": 10_000}
+JEWELRY_SUBLIMIT, JEWELRY_SCHEDULED_LIMIT = 1_500, 10_000
+
+# Reason codes that would tell a claimant what trips the anti-abuse checks (never shown to them).
+ANTI_ABUSE_REASONS = ("fraud", "possible_duplicate_claim", "rolling_auto_payment_limit")
+
+
+def outside_policy_period(claim: ClaimView, policy: Policy) -> bool:
+    if claim.loss_date < policy.start_date:
+        return True
+    return policy.end_date is not None and claim.loss_date > policy.end_date
+
+
+def scheduled_cap(claim: ClaimView, policy: Policy) -> tuple[int | None, list[str]]:
+    """The sublimit or endorsement cap the policy itself sets for this claim, with its clauses."""
+    caps: list[tuple[int, str]] = []
+    hit = EXCLUSIONS.get(claim.loss_type)
+    if hit and hit[1] and hit[1] in policy.endorsements:
+        caps.append((ENDORSEMENT_CAPS[hit[1]], hit[1]))
+    if claim.property_type == "jewelry" and claim.loss_type == "theft":
+        if "HO-JW-01" in policy.endorsements:
+            caps.append((JEWELRY_SCHEDULED_LIMIT, "HO-JW-01"))
+        else:
+            caps.append((JEWELRY_SUBLIMIT, "HO3-S1-SUBLIMIT-JEWELRY"))
+    if not caps:
+        return None, []
+    return min(c for c, _ in caps), [clause for _, clause in caps]
+
+
+def effective_cap(claim: ClaimView, policy: Policy, coverage: CoverageFinding | None) -> int | None:
+    """The lower of the policy's own cap and a cap the model found; None when there is neither."""
+    model = coverage.limit_cap if coverage and coverage.verdict == "covered" else None
+    caps = [c for c in (scheduled_cap(claim, policy)[0], model) if c is not None]
+    return min(caps) if caps else None
+
+
 def excluded_by_policy(claim: ClaimView, policy: Policy) -> list[str] | None:
     """The clause IDs that exclude this claim's cause on THIS policy, or None if it is not excluded
     (not an excluded cause, or the restoring endorsement is on the policy)."""
@@ -82,10 +120,12 @@ def _citations(
     coverage: CoverageFinding | None,
     valuation: Valuation | None,
     excluded: list[str] | None = None,
+    cap_clauses: Sequence[str] = (),
 ) -> list[str]:
     cites = list(coverage.citations) if coverage else []
     cites += excluded or []
     if coverage and coverage.verdict != "excluded" and not excluded and valuation:
+        cites += cap_clauses
         cites.append("HO3-S1-DEDUCTIBLE")
         cites.append("HO3-S1-LIMIT-A" if claim.property_type == "dwelling" else "HO3-S1-LIMIT-C")
         if valuation.depreciation > 0:
@@ -107,10 +147,11 @@ def decide(
     `flags` are guardrail interventions recorded earlier in the run ("<node>:<code>"). Any flag
     forces ESCALATE, DENY included: a claim whose text or model output was refused by the guardrail
     is never closed or paid without a human. The computed payout is kept so the reviewer sees a
-    real amount, except that an excluded cause always has payout 0.
+    real amount, except that an excluded cause or a loss outside the policy period is always 0.
 
-    The exclusion is decided here from the claim's own loss_type and the policy's endorsements; the
-    Coverage model's verdict cannot lift it. A model that disagrees is recorded as a reason."""
+    The policy period and the exclusions are decided here from the claim's own fields and the
+    policy; the Coverage model's verdict cannot lift them. In the other direction a model cannot
+    deny alone: "excluded" on a cause the policy covers goes to a human."""
     reasons: list[str] = []
     fraud_score = fraud.score if fraud else 1.0  # unknown fraud is treated as maximal
     if fraud is None:
@@ -118,8 +159,14 @@ def decide(
     payout = 0
     label: str
     excluded = excluded_by_policy(claim, policy)
+    out_of_period = outside_policy_period(claim, policy)
+    schedule, cap_clauses = scheduled_cap(claim, policy)
+    cap = effective_cap(claim, policy, coverage)
 
-    if excluded:
+    if out_of_period:
+        reasons.append("outside_policy_period")
+        label = "DENY"
+    elif excluded:
         reasons.append("cause_excluded")
         if coverage is None or coverage.verdict != "excluded":
             reasons.append(f"coverage_overruled:{coverage.verdict if coverage else 'missing'}")
@@ -127,18 +174,22 @@ def decide(
     elif coverage is None or coverage.verdict == "unclear":
         reasons.append("coverage_unclear")
         label = "ESCALATE"
-        payout = settle(valuation, None)[0] if valuation else 0
+        payout = settle(valuation, cap)[0] if valuation else 0
     elif coverage.verdict == "excluded":
-        reasons.append("cause_excluded")
-        label = "DENY"
+        reasons.append("coverage_disputed")
+        label = "ESCALATE"
+        payout = settle(valuation, cap)[0] if valuation else 0
     elif valuation is None:
         reasons.append("valuation_unavailable")
         label = "ESCALATE"
     else:
-        payout, capped = settle(valuation, coverage.limit_cap)
+        payout, capped = settle(valuation, cap)
         if capped:
             reasons.append("limited_by_policy_limit_or_cap")
-        if payout == 0:
+        if payout < settle(valuation, schedule)[0]:
+            reasons.append("model_cap_below_schedule")
+            label = "ESCALATE"
+        elif payout == 0:
             reasons.append("below_deductible")
             label = "DENY"
         elif fraud_score >= FRAUD_LIMIT:
@@ -146,6 +197,12 @@ def decide(
             label = "ESCALATE"
         elif payout > PAYMENT_LIMIT:
             reasons.append("payout_above_human_review_threshold")
+            label = "ESCALATE"
+        elif claim.duplicate_of:
+            reasons.append("possible_duplicate_claim")
+            label = "ESCALATE"
+        elif claim.recent_auto_paid + payout > PAYMENT_LIMIT:
+            reasons.append("rolling_auto_payment_limit")
             label = "ESCALATE"
         else:
             label = "PARTIAL" if (valuation.depreciation > 0 or capped) else "APPROVE"
@@ -162,7 +219,10 @@ def decide(
     if flags:
         label = "ESCALATE"
 
-    allowed = set(_citations(claim, coverage, valuation, excluded))
+    if out_of_period:
+        allowed = {"HO3-S1-POLICY-PERIOD"}
+    else:
+        allowed = set(_citations(claim, coverage, valuation, excluded, cap_clauses))
     cites = sorted(
         allowed | ({c for c in proposal.citations if c in allowed} if proposal else set())
     )

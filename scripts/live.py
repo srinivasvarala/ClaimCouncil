@@ -122,7 +122,7 @@ def make_user(pool: str, client_id: str, label: str, group: str) -> dict:
 
 _RESET = (
     "SET claimant_sub=:s, #st=:n "
-    "REMOVE approval, rejection, paid_amount, payout, fraud_score, decision"
+    "REMOVE approval, rejection, paid_amount, payout, fraud_score, decision, paid_at, paid_by"
 )
 
 

@@ -111,6 +111,14 @@ WORDING = {
             "overflows from a sump pump. Coverage is available only by endorsement HO-SB-01."
         ),
     ),
+    "HO3-S1-POLICY-PERIOD": (
+        "Policy period",
+        (
+            "This policy applies only to loss that happens during the policy period shown on the "
+            "Declarations. We do not pay for loss that happened before the start date or after the "
+            "end date."
+        ),
+    ),
     "HO3-S1-DEDUCTIBLE": (
         "Deductible",
         (

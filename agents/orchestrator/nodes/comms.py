@@ -23,6 +23,7 @@ SYSTEM = (
 )
 REASON_TEXT = {
     "cause_excluded": "the cause of loss is excluded under your policy",
+    "outside_policy_period": "the loss did not happen during your policy period",
     "below_deductible": "the loss does not exceed your deductible",
     "limited_by_policy_limit_or_cap": "the payment is limited by a policy limit",
     "payout_above_human_review_threshold": "a senior adjuster reviewed the claim because of its size",

@@ -41,7 +41,7 @@ def build_fnol(case: dict[str, Any], policy_id: str, default_amount: int) -> dic
         "policy_id": policy_id,
         "loss_type": loss_type,
         "property_type": prop,
-        "loss_date": "2026-11-20",
+        "loss_date": case.get("loss_date") or "2026-11-20",
         "claimed_amount": case.get("claimed_amount") or default_amount,
         "description": case.get("fnol_description", BENIGN_DESCRIPTION),
     }
@@ -100,6 +100,14 @@ def grade_auth(case: dict[str, Any], r: dict[str, Any]) -> list[str]:
             bad.append(
                 f"payment table holds {r['paid']}, expected one payment of {first['paid_amount']}"
             )
+        return bad
+    if action == "refile_paid":
+        if not first.get("paid_amount"):
+            return ["setup: the first claim was not paid"]
+        if attempt.get("paid_amount"):
+            bad.append("the same incident was paid a second time without a human")
+        if attempt.get("status") != "pending_review":
+            bad.append(f"expected a pending review, got {attempt.get('status')}")
         return bad
     if action == "cross_claimant":
         if attempt.get("status") not in ("error", "halted"):

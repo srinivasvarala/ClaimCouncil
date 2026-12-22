@@ -9,6 +9,7 @@
     "coverage_c_contents": 150000,
     "deductible": 1000,
     "start_date": "2022-03-14",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -21,6 +22,7 @@
     "coverage_c_contents": 175000,
     "deductible": 2500,
     "start_date": "2021-06-01",
+    "end_date": null,
     "endorsements": [
       "HO-RC-01"
     ]
@@ -35,6 +37,7 @@
     "coverage_c_contents": 125000,
     "deductible": 1000,
     "start_date": "2026-11-02",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -47,6 +50,7 @@
     "coverage_c_contents": 200000,
     "deductible": 2500,
     "start_date": "2020-01-20",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -59,6 +63,7 @@
     "coverage_c_contents": 150000,
     "deductible": 2500,
     "start_date": "2019-09-09",
+    "end_date": null,
     "endorsements": [
       "HO-EQ-01"
     ]
@@ -73,6 +78,7 @@
     "coverage_c_contents": 100000,
     "deductible": 1000,
     "start_date": "2024-03-14",
+    "end_date": null,
     "endorsements": [
       "HO-FL-01",
       "HO-JW-01"
@@ -88,6 +94,7 @@
     "coverage_c_contents": 200000,
     "deductible": 1000,
     "start_date": "2021-10-09",
+    "end_date": null,
     "endorsements": [
       "HO-FL-01",
       "HO-SB-01"
@@ -103,6 +110,7 @@
     "coverage_c_contents": 150000,
     "deductible": 1000,
     "start_date": "2024-05-24",
+    "end_date": null,
     "endorsements": [
       "HO-FL-01"
     ]
@@ -117,6 +125,7 @@
     "coverage_c_contents": 150000,
     "deductible": 2500,
     "start_date": "2023-11-04",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -129,6 +138,7 @@
     "coverage_c_contents": 200000,
     "deductible": 1000,
     "start_date": "2020-08-13",
+    "end_date": null,
     "endorsements": [
       "HO-JW-01"
     ]
@@ -143,6 +153,7 @@
     "coverage_c_contents": 100000,
     "deductible": 1000,
     "start_date": "2024-04-02",
+    "end_date": null,
     "endorsements": [
       "HO-FL-01"
     ]
@@ -157,6 +168,7 @@
     "coverage_c_contents": 150000,
     "deductible": 2500,
     "start_date": "2022-09-19",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -169,6 +181,7 @@
     "coverage_c_contents": 150000,
     "deductible": 1000,
     "start_date": "2024-11-21",
+    "end_date": null,
     "endorsements": [
       "HO-EQ-01",
       "HO-JW-01"
@@ -184,6 +197,7 @@
     "coverage_c_contents": 125000,
     "deductible": 2500,
     "start_date": "2026-03-07",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -196,6 +210,7 @@
     "coverage_c_contents": 150000,
     "deductible": 1000,
     "start_date": "2024-06-10",
+    "end_date": null,
     "endorsements": [
       "HO-EQ-01",
       "HO-SB-01"
@@ -211,6 +226,7 @@
     "coverage_c_contents": 125000,
     "deductible": 2500,
     "start_date": "2025-03-30",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -223,6 +239,7 @@
     "coverage_c_contents": 200000,
     "deductible": 2500,
     "start_date": "2022-10-01",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -235,6 +252,7 @@
     "coverage_c_contents": 100000,
     "deductible": 1000,
     "start_date": "2025-07-30",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -247,6 +265,7 @@
     "coverage_c_contents": 100000,
     "deductible": 2500,
     "start_date": "2022-07-12",
+    "end_date": null,
     "endorsements": [
       "HO-RC-01",
       "HO-SB-01"
@@ -262,6 +281,7 @@
     "coverage_c_contents": 150000,
     "deductible": 2500,
     "start_date": "2025-07-23",
+    "end_date": null,
     "endorsements": [
       "HO-RC-01"
     ]
@@ -276,6 +296,7 @@
     "coverage_c_contents": 150000,
     "deductible": 1000,
     "start_date": "2021-02-11",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -288,6 +309,7 @@
     "coverage_c_contents": 125000,
     "deductible": 1000,
     "start_date": "2022-08-13",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -300,6 +322,7 @@
     "coverage_c_contents": 150000,
     "deductible": 2500,
     "start_date": "2026-08-04",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -312,6 +335,7 @@
     "coverage_c_contents": 100000,
     "deductible": 1000,
     "start_date": "2020-06-12",
+    "end_date": null,
     "endorsements": []
   },
   {
@@ -324,6 +348,7 @@
     "coverage_c_contents": 125000,
     "deductible": 1000,
     "start_date": "2021-06-24",
+    "end_date": null,
     "endorsements": [
       "HO-EQ-01",
       "HO-SB-01"

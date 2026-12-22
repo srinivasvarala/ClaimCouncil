@@ -57,6 +57,14 @@ def adjudicate(policy: Policy, claim: Claim, vendors: dict[str, Vendor]) -> Expe
             needs_human=human,
         )
 
+    # 0. Did the loss happen while the policy was in force?
+    if claim.loss_date < policy.start_date or (
+        policy.end_date is not None and claim.loss_date > policy.end_date
+    ):
+        cites.append("HO3-S1-POLICY-PERIOD")
+        reasons.append("loss outside the policy period")
+        return result("DENY", 0, False)
+
     # 1. Is the cause of loss covered?
     cap: int | None = None
     if claim.loss_type in COVERED:

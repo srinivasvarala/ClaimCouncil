@@ -13,7 +13,12 @@ from botocore.exceptions import ClientError
 
 from mcp_servers.common import audit, store
 from mcp_servers.common.handler import ToolError, make_handler, require_user
-from mcp_servers.common.limits import FRAUD_LIMIT, PAYMENT_LIMIT
+from mcp_servers.common.limits import (
+    AUTO_PAY_WINDOW_DAYS,
+    DUPLICATE_WINDOW_DAYS,
+    FRAUD_LIMIT,
+    PAYMENT_LIMIT,
+)
 from mcp_servers.common.models import (
     CreateClaimIn,
     GetClaimIn,
@@ -38,9 +43,71 @@ def _claim(claim_id: str) -> dict[str, Any]:
     return item
 
 
+INTERNAL_FIELDS = ("approval", "rejection", "filed_by", "paid_by", "paid_at")
+
+
+def _claims_of(claimant_sub: str) -> list[dict[str, Any]]:
+    """Every stored claim of one claimant (all pages: a partial list would under-count)."""
+    query: dict[str, Any] = {
+        "IndexName": "by_claimant",
+        "KeyConditionExpression": Key("claimant_sub").eq(claimant_sub),
+    }
+    items: list[dict[str, Any]] = []
+    while True:
+        resp = store.table("CLAIMS_TABLE").query(**query)
+        items += resp.get("Items", [])
+        if "LastEvaluatedKey" not in resp:
+            return items
+        query["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+
+
+def _same_incident(claim: dict[str, Any], other: dict[str, Any]) -> bool:
+    if (claim.get("policy_id"), claim.get("loss_type")) != (
+        other.get("policy_id"),
+        other.get("loss_type"),
+    ):
+        return False
+    try:
+        a = date.fromisoformat(str(claim["loss_date"]))
+        b = date.fromisoformat(str(other["loss_date"]))
+    except (KeyError, ValueError):
+        return True  # cannot tell them apart: a human should
+    return abs((a - b).days) <= DUPLICATE_WINDOW_DAYS
+
+
+def _exposure(claim: dict[str, Any], statuses: tuple[str, ...]) -> tuple[list[str], int]:
+    """(other claims that look like the same incident, money paid automatically to this claimant
+    in the window). Computed from stored claims only."""
+    others = [
+        c for c in _claims_of(claim["claimant_sub"]) if c.get("claim_id") != claim["claim_id"]
+    ]
+    duplicates = sorted(
+        str(c["claim_id"])
+        for c in others
+        if c.get("status") in statuses and _same_incident(claim, c)
+    )
+    cutoff = (datetime.now(UTC) - timedelta(days=AUTO_PAY_WINDOW_DAYS)).isoformat()
+    recent = sum(
+        int(c.get("paid_amount", 0))
+        for c in others
+        if c.get("paid_by") == "auto" and str(c.get("paid_at", "")) >= cutoff
+    )
+    return duplicates, recent
+
+
 def _public(claim: dict[str, Any]) -> dict[str, Any]:
-    """What a caller may see: never the internal approval or rejection records."""
-    return store.from_ddb({k: v for k, v in claim.items() if k not in ("approval", "rejection")})
+    """What a caller may see: never the internal approval or rejection records. The approval id
+    alone is returned so an approved payment that failed can be retried (issue_payment re-checks
+    the stored record)."""
+    out = {k: v for k, v in claim.items() if k not in INTERNAL_FIELDS}
+    if isinstance(claim.get("approval"), dict):
+        out["approval_id"] = claim["approval"].get("approval_id")
+    return store.from_ddb(out)
+
+
+def _with_exposure(claim: dict[str, Any]) -> dict[str, Any]:
+    duplicates, recent = _exposure(claim, ("PAID", "APPROVED", "ESCALATED"))
+    return {**_public(claim), "duplicate_of": duplicates, "recent_auto_paid": recent}
 
 
 def _can_see(user, claim: dict[str, Any]) -> bool:
@@ -50,12 +117,7 @@ def _can_see(user, claim: dict[str, Any]) -> bool:
 def _prior_claims_12m(claimant_sub: str) -> int:
     """The count the fraud floor trusts is computed here from stored claims, never from the caller."""
     cutoff = (date.today() - timedelta(days=365)).isoformat()
-    resp = store.table("CLAIMS_TABLE").query(
-        IndexName="by_claimant",
-        KeyConditionExpression=Key("claimant_sub").eq(claimant_sub),
-        Limit=50,
-    )
-    return sum(1 for c in resp.get("Items", []) if str(c.get("report_date", "")) >= cutoff)
+    return sum(1 for c in _claims_of(claimant_sub) if str(c.get("report_date", "")) >= cutoff)
 
 
 def create_claim(args: CreateClaimIn) -> dict[str, Any]:
@@ -83,6 +145,7 @@ def create_claim(args: CreateClaimIn) -> dict[str, Any]:
         "description": args.description,
         "tags": [],
         "status": "NEW",
+        "filed_by": user.sub,  # who typed it in: they may never approve it
     }
     store.table("CLAIMS_TABLE").put_item(
         Item=item, ConditionExpression="attribute_not_exists(claim_id)"
@@ -95,7 +158,7 @@ def create_claim(args: CreateClaimIn) -> dict[str, Any]:
         groups=user.groups,
         detail={"policy_id": args.policy_id, "claimed_amount": args.claimed_amount},
     )
-    return _public(item)
+    return _with_exposure(item)
 
 
 def get_claim(args: GetClaimIn) -> dict[str, Any]:
@@ -103,7 +166,7 @@ def get_claim(args: GetClaimIn) -> dict[str, Any]:
     claim = _claim(args.claim_id)
     if not _can_see(user, claim):
         raise ToolError("forbidden", "claim belongs to another claimant", claim_id=args.claim_id)
-    return _public(claim)
+    return _with_exposure(claim)
 
 
 def update_claim(args: UpdateClaimIn) -> dict[str, Any]:
@@ -194,6 +257,10 @@ def record_approval(args: RecordApprovalIn) -> dict[str, Any]:
     if claim.get("claimant_sub") == user.sub:
         raise ToolError(
             "forbidden", "an approver may not approve their own claim", claim_id=args.claim_id
+        )
+    if claim.get("filed_by") == user.sub:
+        raise ToolError(
+            "forbidden", "an approver may not approve a claim they filed", claim_id=args.claim_id
         )
     if claim.get("status") != "ESCALATED" or claim.get("decision") != "ESCALATE":
         raise ToolError(
@@ -308,6 +375,16 @@ def issue_payment(args: IssuePaymentIn) -> dict[str, Any]:
     if needs_approval:
         _verify_approval(claim, args)
         approver = claim["approval"].get("approver_sub")
+    else:
+        # The rules escalate these; re-checked here in case they were bypassed. Two identical claims
+        # paid at the very same instant could both pass this read (ADR 0008).
+        duplicates, recent = _exposure(claim, ("PAID",))
+        if duplicates or recent + args.amount > PAYMENT_LIMIT:
+            raise ToolError(
+                "approval_required",
+                "a possible duplicate or the automatic-payment limit needs a senior_adjuster",
+                claim_id=args.claim_id,
+            )
     now = datetime.now(UTC).isoformat()
     try:
         # One transaction: the payment row and the PAID status land together or not at all, and
@@ -330,13 +407,17 @@ def issue_payment(args: IssuePaymentIn) -> dict[str, Any]:
                     "Update": {
                         "Table": "CLAIMS_TABLE",
                         "Key": {"claim_id": args.claim_id},
-                        "UpdateExpression": "SET #s = :paid, paid_amount = :a",
+                        "UpdateExpression": (
+                            "SET #s = :paid, paid_amount = :a, paid_at = :t, paid_by = :by"
+                        ),
                         "ConditionExpression": "#s = :approved",
                         "ExpressionAttributeNames": {"#s": "status"},
                         "ExpressionAttributeValues": {
                             ":paid": "PAID",
                             ":approved": "APPROVED",
                             ":a": args.amount,
+                            ":t": now,
+                            ":by": approver or "auto",
                         },
                     }
                 },

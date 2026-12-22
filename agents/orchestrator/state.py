@@ -26,6 +26,7 @@ class ClaimState(TypedDict, total=False):
     policy: dict[str, Any]
     intake: dict[str, Any] | None
     coverage: dict[str, Any] | None
+    evidence: list[dict[str, str]]  # passages Coverage retrieved, kept for the record
     fraud: dict[str, Any] | None
     valuation: dict[str, Any] | None
     proposal: dict[str, Any] | None
@@ -48,7 +49,9 @@ class ClaimState(TypedDict, total=False):
 class Deps:
     llm: Callable[[str], LLM]  # agent role -> model client
     gw: GatewayClient  # ORCHESTRATOR identity + this request's user token (tool loop, writes)
-    commit: Callable[[FinalDecision], dict[str, Any]]  # ADJUDICATOR identity, record_decision only
+    commit: Callable[
+        [FinalDecision, dict[str, Any]], dict[str, Any]
+    ]  # ADJUDICATOR identity, record_decision only
     fraud: Callable[[FraudRequest], FraudAssessment]  # A2A call to the Fraud runtime
     search: Callable[[str, str], list[dict[str, Any]]]  # (query, policy state) -> KB hits
     guard: Guardrail  # Bedrock Guardrails seam (ApplyGuardrail); every intervention fails closed

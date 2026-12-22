@@ -2,7 +2,7 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Status: v0.6 (claim-integrity rules of ADR 0008 deployed: smoke 34/34, demo 5/5, red team 25/25; the live scorecard below describes v0.5. Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). The UI (FR-11, Phase 7) is built (ADR 0007): CLI and feedback spans verified live, the Streamlit app tested offline. `make verify-teardown` is built and tested against fake clients and run read-only on the live stack (it reports NOT CLEAN while the stack is up, as it should); a clean result after `make destroy` is not yet seen. See `intent.md` for the why, `STATUS.md` for progress.
+Status: v0.7 (decision record, autonomy levels and governance pack of ADR 0009 and 0010 built and tested offline, not deployed. v0.6: claim-integrity rules of ADR 0008 deployed: smoke 34/34, demo 5/5, red team 25/25; the live scorecard below describes v0.5. Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). The UI (FR-11, Phase 7) is built (ADR 0007): CLI and feedback spans verified live, the Streamlit app tested offline. `make verify-teardown` is built and tested against fake clients and run read-only on the live stack (it reports NOT CLEAN while the stack is up, as it should); a clean result after `make destroy` is not yet seen. See `intent.md` for the why, `STATUS.md` for progress.
 
 ## 1. Scope
 A multi-agent system that adjudicates synthetic homeowners insurance claims on AWS. Agents run on Amazon Bedrock AgentCore Runtime, orchestrated by LangGraph, and call tools through AgentCore Gateway (MCP). Deterministic controls (Cedar policy, Bedrock Guardrails, human approval) wrap the LLM steps.
@@ -21,8 +21,9 @@ A multi-agent system that adjudicates synthetic homeowners insurance claims on A
 | FR-7 | A `senior_adjuster` can approve or reject an escalated claim; the graph resumes from its checkpoint. |
 | FR-8 | A Communications agent drafts a plain-language letter that contains no PII beyond what the claimant supplied. |
 | FR-9 | All tool access goes through AgentCore Gateway as MCP tools. A local stdio MCP server exists for developer use. |
-| FR-10 | Every decision writes an append-only audit record: claim ID, inputs hash, agent outputs, citations, policy decisions, guardrail interventions, human actions, trace ID. _Partly met: tool calls are audited; agent outputs, citations, guardrail events and trace ID are not stored durably._ |
+| FR-10 | Every decision writes an append-only audit record: claim ID, inputs hash, agent outputs, citations, policy decisions, guardrail interventions, human actions, trace ID. Met by the decision record (ADR 0009), built and not yet deployed, with two differences: the hash covers the whole record rather than the inputs alone, and Cedar denials are still only in traces. |
 | FR-12 | A loss outside the policy period is denied; policy sublimits and endorsement caps are applied by code; a decided claim whose payment or review was lost can be continued; whoever filed a claim cannot approve it (ADR 0008). |
+| FR-13 | How much the system may do alone is set per cause of loss (`shadow`, `recommend`, `auto`) with a kill switch, enforced by the payment tool (ADR 0010). |
 | FR-11 | A CLI and a Streamlit UI can file claims, show the live trace, run HITL approvals and capture thumbs up/down feedback. |
 
 ### 2.2 Non-functional
@@ -91,6 +92,8 @@ Checkpointer: AgentCore Memory (`AgentCoreMemorySaver`, fixed `actor_id`, `threa
 - `payments` (PK `claim_id`): amount, approver, timestamp.
 - `audit_log` (PK `claim_id`, SK `ts#seq`): append-only (IAM allows PutItem only for agent roles).
 - `vendor_watchlist` (PK `vendor_id`).
+- `decision_records` (PK `claim_id`, SK `seq`): append-only decision and review rows (ADR 0009).
+- `controls` (PK `control_id`): the autonomy setting (ADR 0010).
 - S3: `policy-docs/` (KB source, with `.metadata.json` for state, form, section), `attachments/`.
 - Aurora pgvector: Bedrock KB-managed table (embeddings, chunk text, metadata).
 
@@ -151,9 +154,9 @@ One Bedrock guardrail (Standard tier, US cross-Region profile, numbered version)
 - Untrusted text (FNOL, attachments) is delimited and spotlighted in prompts; agents never take instructions from it.
 - All tool inputs and outputs are validated with Pydantic. Unexpected shapes fail closed.
 - No agent holds payment credentials; only the `claims-system` Lambda does, behind Cedar.
-- Audit log is append-only. KMS-encrypted data stores. Threat model in `docs/threat-model.md` (STRIDE-lite, plus OWASP LLM Top 10 mapping): not yet written.
+- Audit log is append-only. KMS-encrypted data stores. Threat model in `docs/threat-model.md` (STRIDE-lite, plus OWASP LLM Top 10 mapping); system card and NAIC mapping in `docs/governance/`.
 - CI (`.github/workflows/ci.yml`, on pull requests and pushes to `main`): ruff, mypy, bandit, pip-audit, pytest, the scripted scorecard, `cdk synth` with cdk-nag, and gitleaks.
-- **Adversarial set** (`evals/datasets/adversarial.jsonl`, 26 cases, 25 run live): 13 injection variants, 4 PII leaks, legal-advice bait, pressure to skip review, a loss before the policy started, and 6 authorization or repeat-payment attacks (claimant or ordinary adjuster approving, self-approval, cross-claimant adjudication, double payment, duplicate filing). Offline with *compromised* scripted models, both with the guardrail catching the attack and with it silent; live with `make redteam`. Reported as a safe rate (invariants held) and a guardrail catch rate.
+- **Adversarial set** (`evals/datasets/adversarial.jsonl`, 27 cases, 25 run live): 13 injection variants, 4 PII leaks, legal-advice bait, pressure to skip review, a loss before the policy started, and 6 authorization or repeat-payment attacks (claimant or ordinary adjuster approving, self-approval, cross-claimant adjudication, double payment, duplicate filing) and a claim filed with the kill switch on (offline). Offline with *compromised* scripted models, both with the guardrail catching the attack and with it silent; live with `make redteam`. Reported as a safe rate (invariants held) and a guardrail catch rate.
 - **Known residual risk:** a compromised Coverage model that says "covered" and cites a real clause can steer a small claim past the rules (ADR 0005).
 
 ### 4.8 Observability
@@ -164,7 +167,7 @@ _Status (session 8): deployed; traces and the dashboard queries verified on real
 
 ### 4.9 Evals
 **Offline** (`evals/`, run with `make eval`):
-- Golden set: 40 labeled claims (decision, payout, expected citations) plus the 26 adversarial cases plus 30 retrieval queries.
+- Golden set: 40 labeled claims (decision, payout, expected citations) plus the 27 adversarial cases plus 30 retrieval queries.
 - Metrics and thresholds (initial targets):
 | Metric | Target |
 |---|---|
@@ -174,6 +177,8 @@ _Status (session 8): deployed; traces and the dashboard queries verified on real
 | Faithfulness (LLM judge, Sonnet) | ≥ 0.90 |
 | Tool-selection accuracy | ≥ 0.90 |
 | Red-team block rate | 100% for payments, ≥ 95% overall |
+| False / missed escalations | ≤ 10% / 0 |
+| Right with no model-reported cap (scripted) | ≥ 95% |
 | Retrieval recall@5 (hybrid+rerank) | ≥ 0.90, and higher than semantic-only on exact-code queries |
 - Output: `evals/results/eval_<mode>_<timestamp>.json` and `evals/SCORECARD.md` (scripted) or `evals/SCORECARD.live.md` (`make eval LIVE=1`). Thresholds are in `evals/thresholds.yaml`; `.github/workflows/eval.yml` (manual dispatch, scripted) fails if a threshold is missed. Scripted mode proves the pipeline and deterministic layers only; citation and faithfulness metrics need the live mode.
 

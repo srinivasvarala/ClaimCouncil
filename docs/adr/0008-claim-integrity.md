@@ -27,8 +27,8 @@ the queue. With `coverage_disputed`, no denial depends on a single model's verdi
   instant could both pass. A conditional write on an incident key would close this.
 - The duplicate test is structural (policy, peril, date window). A claimant who changes the peril gets
   past it; the rolling total then caps automatic payments at $5,000 in 30 days.
-- A continued decision has no citations or rationale: they are not stored (the decision record, the
-  next work item).
+- A continued decision keeps its citations and reasons; its rationale is in the decision record
+  (ADR 0009), not in the response.
 - Re-adjudicating an ESCALATED claim whose review is paused on another thread opens a second review of
   the same claim. The first approval wins; the other ends `REVIEW_FAILED`.
 - `end_date` is empty for all synthetic policies, so only the start date is exercised by the data.

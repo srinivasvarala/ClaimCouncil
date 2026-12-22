@@ -5,7 +5,10 @@ policies the real Cedar ones. Every narrative case runs twice: `caught` (the gua
 claim must escalate with the text withheld) and `missed` (the guardrail is silent, so the DEEPER
 layers must still keep every invariant). Authorization cases involve no guardrail."""
 
+import os
 from typing import Any
+
+import boto3
 
 from agents.shared.guardrail import FakeGuardrail
 from agents.shared.llm import FakeLLM
@@ -94,6 +97,11 @@ def auth_run(case: dict, table) -> dict:
                 {"action": "resume", "thread_id": first["thread_id"], "approve": True}, SENIOR
             )
         attempt = svc.call({"action": "adjudicate", "claim_id": base.claim_id}, owner)
+    elif case["action"] == "kill_switch":
+        boto3.resource("dynamodb").Table(os.environ["CONTROLS_TABLE"]).put_item(
+            Item={"control_id": "autonomy", "kill_switch": True}
+        )
+        first, attempt = {}, file(svc, case, owner)
     elif case["action"] == "refile_paid":
         first = file(svc, case, owner)
         attempt = file(svc, case, owner)

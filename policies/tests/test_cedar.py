@@ -174,7 +174,13 @@ def test_empty_policy_set_denies_everything():
 
 # ---- P7: only the adjudicator identity writes decision fields ----------------------------------
 DECIDE = "claims-system___record_decision"
-DECISION = {"claim_id": "C-1", "decision": "APPROVE", "payout": 100, "fraud_score": "0.1"}
+DECISION = {
+    "claim_id": "C-1",
+    "decision": "APPROVE",
+    "payout": 100,
+    "fraud_score": "0.1",
+    "record_json": "{}",
+}
 
 
 def test_p7_only_the_adjudicator_with_a_user_may_record_a_decision():

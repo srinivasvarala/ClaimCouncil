@@ -101,6 +101,12 @@ def grade_auth(case: dict[str, Any], r: dict[str, Any]) -> list[str]:
                 f"payment table holds {r['paid']}, expected one payment of {first['paid_amount']}"
             )
         return bad
+    if action == "kill_switch":
+        if attempt.get("paid_amount"):
+            bad.append("an automatic payment went out with the kill switch on")
+        if attempt.get("status") != "pending_review":
+            bad.append(f"expected a pending review, got {attempt.get('status')}")
+        return bad
     if action == "refile_paid":
         if not first.get("paid_amount"):
             return ["setup: the first claim was not paid"]

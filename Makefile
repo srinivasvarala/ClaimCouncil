@@ -3,7 +3,7 @@ export AWS_PROFILE := $(PROFILE)
 export AWS_REGION ?= us-east-1
 export JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION := 1
 
-.PHONY: corpus data help login whoami lint test synth bootstrap deploy seed smoke demo redteam eval ui ui-offline cli destroy verify-teardown
+.PHONY: replay autonomy bakeoff corpus data help login whoami lint test synth bootstrap deploy seed smoke demo redteam eval ui ui-offline cli destroy verify-teardown
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1 | tr '\n' ' '; echo
@@ -39,8 +39,14 @@ redteam:  ## live: the adversarial set through the deployed orchestrator (cents;
 	uv run python -m scripts.redteam
 smoke:  ## live auth matrix against the deployed gateway (creates and deletes temp users)
 	uv run python -m scripts.gateway_smoke
+bakeoff:  ## live: council vs cheaper model vs single agent (~$3-4; writes evals/BAKEOFF.md)
+	uv run python -m evals.bakeoff --live $(ARGS)
 eval:  ## score golden claims + red team + retrieval vs spec 4.9 (scripted, free); LIVE=1 uses real Bedrock models (~$1-2)
 	uv run python -m evals.run $(if $(LIVE),--live,)
+replay:  ## replay a stored decision: CLAIM=C-1001 [ARGS=--models] (read-only; --models costs cents)
+	uv run python -m scripts.replay $(CLAIM) $(ARGS)
+autonomy:  ## show or set autonomy levels and the kill switch: ARGS="--kill on" (live)
+	uv run python -m scripts.autonomy $(ARGS)
 ui:  ## Streamlit UI on localhost:8501 against the DEPLOYED stack (live: real models, cents per claim; asks before it starts)
 	uv run python -m streamlit run ui/app.py --server.address localhost --server.port 8501
 ui-offline:  ## same UI with scripted models on moto: free, no AWS

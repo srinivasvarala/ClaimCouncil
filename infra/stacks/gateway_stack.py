@@ -83,6 +83,8 @@ class GatewayStack(cdk.Stack):
         payments: ddb.ITable,
         audit_log: ddb.ITable,
         watchlist: ddb.ITable,
+        records: ddb.ITable,
+        controls: ddb.ITable,
         layer_code: lambda_.Code | None = None,
         **kwargs,
     ) -> None:
@@ -128,6 +130,8 @@ class GatewayStack(cdk.Stack):
             "PAYMENTS_TABLE": payments.table_name,
             "AUDIT_TABLE": audit_log.table_name,
             "WATCHLIST_TABLE": watchlist.table_name,
+            "RECORDS_TABLE": records.table_name,
+            "CONTROLS_TABLE": controls.table_name,
         }
 
         def env(*names: str) -> dict[str, str]:
@@ -141,7 +145,14 @@ class GatewayStack(cdk.Stack):
         self.claims_fn = function(
             "ClaimsSystem",
             "claims_system",
-            env("CLAIMS_TABLE", "POLICIES_TABLE", "PAYMENTS_TABLE", "AUDIT_TABLE"),
+            env(
+                "CLAIMS_TABLE",
+                "POLICIES_TABLE",
+                "PAYMENTS_TABLE",
+                "AUDIT_TABLE",
+                "RECORDS_TABLE",
+                "CONTROLS_TABLE",
+            ),
         )
         claims.grant(self.claims_fn, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem")
         # create_claim computes prior_claims_12m itself from the by_claimant index (found live in
@@ -153,6 +164,8 @@ class GatewayStack(cdk.Stack):
         )
         policies.grant(self.claims_fn, "dynamodb:GetItem")
         payments.grant(self.claims_fn, "dynamodb:PutItem")
+        records.grant(self.claims_fn, "dynamodb:PutItem")  # append-only, like the audit log
+        controls.grant(self.claims_fn, "dynamodb:GetItem")  # read only: an operator sets it
         audit_put(self.claims_fn)
 
         self.policy_fn = function(

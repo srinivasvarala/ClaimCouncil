@@ -78,6 +78,11 @@ class RecordDecisionIn(ToolInput):
     decision: Decision
     payout: int = Field(ge=0, le=10_000_000, description="Decided payout in whole USD")
     fraud_score: float = Field(ge=0, le=1)
+    record_json: str = Field(
+        min_length=2,
+        max_length=300_000,
+        description="The decision record as JSON: claim facts, agent outputs, evidence, versions",
+    )
 
 
 class RecordApprovalIn(ToolInput):

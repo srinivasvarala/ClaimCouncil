@@ -204,6 +204,12 @@ def decide(
         elif claim.recent_auto_paid + payout > PAYMENT_LIMIT:
             reasons.append("rolling_auto_payment_limit")
             label = "ESCALATE"
+        elif claim.autonomy != "auto":
+            reasons.append(f"autonomy_{claim.autonomy}")
+            label = "ESCALATE"
+        elif claim.auto_limit is not None and payout > claim.auto_limit:
+            reasons.append("above_autonomy_limit")
+            label = "ESCALATE"
         else:
             label = "PARTIAL" if (valuation.depreciation > 0 or capped) else "APPROVE"
 

@@ -20,17 +20,10 @@ from evals.harness import (
     claimant,
     payment,
     scenario_claim,
-    seed,
     stored,
 )
 
 SENIOR = {"sub": "sr-1", "groups": ["senior_adjuster"]}
-
-
-@pytest.fixture
-def seeded(db):
-    seed(db)
-    return db
 
 
 def _fnol(claim, **changes):

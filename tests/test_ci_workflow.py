@@ -45,3 +45,8 @@ def test_the_precommit_hooks_match_the_ci_tools():
     cfg = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text())
     hooks = {h["id"] for r in cfg["repos"] for h in r["hooks"]}
     assert {"gitleaks", "ruff", "ruff-format"} <= hooks
+
+
+def test_the_only_accepted_advisory_is_the_documented_pillow_one():
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert text.count("--ignore-vuln") == 1 and "GHSA-rr9w-vmjp-9cg9" in text

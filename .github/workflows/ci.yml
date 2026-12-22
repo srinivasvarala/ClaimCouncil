@@ -35,7 +35,11 @@ jobs:
       - name: Security lint (medium and above)
         run: uv run bandit -q -r agents mcp_servers policies scripts evals ui infra -ll
       - name: Dependency audit
-        run: uv run pip-audit
+        # One advisory is accepted on purpose: GHSA-rr9w-vmjp-9cg9 (pillow ImageMath crash on a
+        # crafted TIFF). Pillow arrives only through streamlit (the local-only `ui` group, never in
+        # the agent images or Lambdas), nothing here calls ImageMath, and no fixed release exists
+        # yet. Remove the flag once pillow ships a fix; any other advisory still fails the build.
+        run: uv run pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - name: Tests
         run: uv run pytest -q
       - name: Scripted scorecard (spec 4.9 thresholds)

@@ -1,6 +1,6 @@
 # ADR 0009: One append-only decision record, written with the decision, and replay
 
-Status: built and tested offline (2026-12-22); **not deployed**.
+Status: built, deployed and tested live (2026-12-22).
 
 ## Context
 Rationale, citations and agent outputs lived only in checkpoints and traces that expire in 3 days
@@ -27,5 +27,5 @@ needs; governance mode only helps if teardown is given the bypass right.
 - The screened narrative is a second copy of claimant text, with no retention limit.
 - A replay reuses the stored fraud assessment and valuation, and the stored claim facts (including the
   duplicate and autonomy values of that day).
-- Not verified live: the size of `record_json` under AgentCore Policy evaluation. Gateway's payload
-  quota (6 MB) is far above it.
+- AgentCore Policy accepted records up to about 12,600 characters live. Larger ones (the field allows
+  300,000) are not verified.

@@ -1,6 +1,6 @@
 # ADR 0010: Autonomy levels per cause of loss, with a kill switch
 
-Status: built and tested offline (2026-12-22); **not deployed**.
+Status: built, deployed and tested live (2026-12-22).
 
 ## Decision
 | Level | Effect |

@@ -2,7 +2,7 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Status: v0.5 (Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). The UI (FR-11, Phase 7) is built (ADR 0007): CLI and feedback spans verified live, the Streamlit app tested offline. Not built: `make verify-teardown`. See `intent.md` for the why, `STATUS.md` for progress.
+Status: v0.5 (Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). The UI (FR-11, Phase 7) is built (ADR 0007): CLI and feedback spans verified live, the Streamlit app tested offline. `make verify-teardown` is built and tested against fake clients and run read-only on the live stack (it reports NOT CLEAN while the stack is up, as it should); a clean result after `make destroy` is not yet seen. See `intent.md` for the why, `STATUS.md` for progress.
 
 ## 1. Scope
 A multi-agent system that adjudicates synthetic homeowners insurance claims on AWS. Agents run on Amazon Bedrock AgentCore Runtime, orchestrated by LangGraph, and call tools through AgentCore Gateway (MCP). Deterministic controls (Cedar policy, Bedrock Guardrails, human approval) wrap the LLM steps.
@@ -29,7 +29,7 @@ A multi-agent system that adjudicates synthetic homeowners insurance claims on A
 |---|---|
 | NFR-1 | **Cost:** Total POC spend under about $15. Budget alarm at $20. No NAT gateway, no OpenSearch Serverless, no always-on compute. CloudWatch log retention of 3 days. |
 | NFR-2 | **IaC:** Everything is deployed with AWS CDK (Python). No console-only configuration. |
-| NFR-3 | **Teardown:** `make destroy` removes all resources (RemovalPolicy.DESTROY, auto-delete S3 and ECR). `make verify-teardown` lists leftovers by tag and fails if any exist. |
+| NFR-3 | **Teardown:** `make destroy` removes all resources (RemovalPolicy.DESTROY, auto-delete S3 and ECR). `make verify-teardown` lists leftovers (by tag, by CloudFormation stack and by name for resources AgentCore or the account create outside CloudFormation) and fails if any exist; the CDK bootstrap stack is kept on purpose. |
 | NFR-4 | **Security:** Least-privilege IAM per runtime and Lambda, KMS encryption at rest, TLS in transit, no secrets in repo, `cdk-nag` AwsSolutions checks pass or have documented suppressions. |
 | NFR-5 | **Reproducibility:** Seeded synthetic data generator; deterministic scenario files; pinned dependencies (`uv.lock`). |
 | NFR-6 | **Tagging:** All resources are tagged `project=claimcouncil`. |

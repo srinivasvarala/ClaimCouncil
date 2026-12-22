@@ -25,8 +25,8 @@ deploy:
 destroy:  ## turns Transaction Search off first (account-level, not a stack resource), then destroys every stack
 	-uv run python -m scripts.transaction_search --off || echo 'WARNING: Transaction Search not reverted; run scripts.transaction_search --off by hand'
 	npx cdk destroy --all --force
-verify-teardown:
-	@echo "TODO: list resources tagged project=claimcouncil (Phase 1)"
+verify-teardown:  ## read-only: lists what `make destroy` left (exit 0 clean, 1 leftovers, 2 could not check)
+	uv run python -m scripts.verify_teardown
 data:  ## regenerate synthetic data (deterministic)
 	uv run python -m data.generate
 corpus:  ## regenerate the synthetic policy corpus

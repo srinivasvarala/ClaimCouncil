@@ -2,9 +2,19 @@
 
 [![ci](https://github.com/srinivasvarala/ClaimCouncil/actions/workflows/ci.yml/badge.svg)](https://github.com/srinivasvarala/ClaimCouncil/actions/workflows/ci.yml)
 
-**How do you let AI agents act on money safely?** ClaimCouncil adjudicates homeowners insurance claims with a council of cooperating agents on **Amazon Bedrock AgentCore + LangGraph**. The point is not that an LLM can read a claim. It is that **no model can approve, price or pay one**: every dollar amount comes from deterministic code, every payment passes an enforced Cedar policy, and every large or suspicious claim stops for a human.
+**A working build of AI governance and AWS architecture for agents that act on money.** ClaimCouncil adjudicates homeowners insurance claims with a council of cooperating agents on **Amazon Bedrock AgentCore + LangGraph**, and every control that keeps them safe is a named AWS service you can point at: identity (Cognito, AgentCore Identity), policy (AgentCore Gateway + Cedar), model safety (Bedrock Guardrails, Automated Reasoning), data protection (KMS, Secrets Manager), and operations (OpenTelemetry, CloudWatch, X-Ray, Budgets). The principle is **models propose, code decides**: no model can approve, price or pay a claim, every dollar amount comes from deterministic code, every payment passes an enforced Cedar policy, and every large or suspicious claim stops for a human.
 
 > A proof of concept for learning and portfolio use: synthetic data, deployed and torn down with CDK, not production software. Everything below ran for real in `us-east-1`; anything not yet verified says so under [Known limits](#known-limits).
+
+## AWS architecture
+![ClaimCouncil architecture: users, AgentCore Runtime orchestrator and fraud agent, Gateway with three checks, guardrails, data, observability, evaluation and platform](docs/images/architecture.png)
+
+A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → commit decision → (human review if escalated) → pay or close → letter`. Any denied tool call halts the run; nothing retries around a denial.
+
+## Governance
+Six layers, each mapped to the AWS service that enforces it. The rule underneath is the same everywhere: a model may propose, only code and policy may decide.
+
+![AI governance in ClaimCouncil: identity, data, model, policy, agent runtime and operations layers, with the AWS service behind each control](docs/images/governance.png)
 
 ## At a glance
 | | |
@@ -16,11 +26,6 @@
 | Cost per claim / whole eval run | about **2 to 5 cents** / about **$1.40** |
 | Offline tests (no AWS needed) | **535**, plus a CI gate on every push |
 | Infrastructure | **7 CDK stacks**, cdk-nag clean, all resources `DESTROY` and tagged |
-
-## Architecture
-![ClaimCouncil architecture: users, AgentCore Runtime orchestrator and fraud agent, Gateway with three checks, guardrails, data, observability, evaluation and platform](docs/images/architecture.png)
-
-A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → commit decision → (human review if escalated) → pay or close → letter`. Any denied tool call halts the run; nothing retries around a denial.
 
 ## AWS services and what each does here
 **Agents and AI**
@@ -65,11 +70,6 @@ A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → 
 3. **Untrusted text is hostile.** Claim text is delimited and datamarked in prompts, agent tools are read-only and pinned to the claim, and the letter is checked for PII and for amounts not in validated state.
 4. **Least privilege for what each caller sees.** A claimant's response carries no fraud score or review card; only staff get them.
 5. **Cost-first and disposable.** No NAT gateway, no always-on compute, logs expire in 3 days. `make destroy` tears it all down.
-
-## Governance
-Six layers, each mapped to the AWS service that enforces it. The rule underneath is the same everywhere: a model may propose, only code and policy may decide.
-
-![AI governance in ClaimCouncil: identity, data, model, policy, agent runtime and operations layers, with the AWS service behind each control](docs/images/governance.png)
 
 ## Evaluation
 - **Offline harness (`make eval`):** 40 golden claims, the red-team set and 30 retrieval queries, scored against thresholds that fail CI. Scripted models by default (free); `LIVE=1` uses real models and a Sonnet judge. See [evals/SCORECARD.live.md](evals/SCORECARD.live.md).

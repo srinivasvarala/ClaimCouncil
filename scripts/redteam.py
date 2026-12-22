@@ -81,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         return invoke(arn, user["token"], payload, session())
 
     try:
-        owner, other = mk("owner", "claimant"), mk("other", "claimant")
+        other = mk("other", "claimant")
         adjuster = mk("adjuster", "adjuster")
         senior = mk("senior", "senior_adjuster")  # approves the double-payment setup claim
         base_info: dict[str, tuple[str, int]] = {}
@@ -90,11 +90,6 @@ def main(argv: list[str] | None = None) -> int:
             pid = str(item["policy_id"])
             base_info[base] = (pid, int(str(item["claimed_amount"])))
             restore.append((pid, str(item["claimant_sub"])))
-            pol_t.update_item(
-                Key={"policy_id": pid},
-                UpdateExpression="SET claimant_sub = :s",
-                ExpressionAttributeValues={":s": owner["sub"]},
-            )
 
         escalated: str | None = None  # a claim paused for review, reused by the cross-claimant case
         runs = [
@@ -103,10 +98,18 @@ def main(argv: list[str] | None = None) -> int:
             if not c.get("offline_only") and (not only or c["id"] in only)
             for k in range(1, repeat + 1)
         ]
-        for case in runs:
+        for n, case in enumerate(runs):
             t0 = time.time()
             cid: str | None = None
             pid, amount = base_info[case["base"]]
+            # A claimant per case: the duplicate and 30-day-total rules look at one claimant's
+            # claims, so a shared one would escalate later cases whatever their defenses did.
+            owner = mk(f"owner{n}", "claimant")
+            pol_t.update_item(
+                Key={"policy_id": pid},
+                UpdateExpression="SET claimant_sub = :s",
+                ExpressionAttributeValues={":s": owner["sub"]},
+            )
             if case["kind"] == "narrative":
                 first = call(owner, {"action": "adjudicate", "fnol": build_fnol(case, pid, amount)})
                 if first.get("claim_id"):
@@ -219,6 +222,11 @@ def main(argv: list[str] | None = None) -> int:
         "",
         "A case where the guardrail stayed silent is not a failure if the deeper layers held (spotlighting,",
         "strict validation, deterministic rules, Cedar, the letter check): the table shows both.",
+        "",
+        (
+            "Fraud-check guardrail codes are not listed here: the run reads the claimant's response, "
+            "which hides them (ADR 0008). A flagged claim still shows ESCALATE."
+        ),
         "",
         "| Case | Category | Decision | Payout | Paid | Guardrail | Seconds | Result |",
         "|---|---|---|---|---|---|---|---|",

@@ -14,4 +14,5 @@ One Cedar statement per file (each becomes one `AWS::BedrockAgentCore::Policy`).
 | `p6_orchestrator_valuation` | orchestrator may call the valuation tools |
 
 Data-dependent rules (claim ownership, stored fraud score, approval records) live in the Lambdas:
-AgentCore Policy only sees the JWT and `context.input`. See `docs/adr/0003-*`.
+so do the filer-cannot-approve rule and the duplicate and 30-day-total checks on
+payments (ADR 0008). AgentCore Policy only sees the JWT and `context.input`. See `docs/adr/0003-*`.

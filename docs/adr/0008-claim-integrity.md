@@ -1,6 +1,6 @@
 # ADR 0008: Claim integrity: stop a wrong or abusive claim from being paid
 
-Status: built and tested offline (2026-12-21); **not deployed**.
+Status: built and tested offline (2026-12-21); deployed and tested live (2026-12-22): smoke 34/34, demo 5/5, red team 25/25.
 
 ## Context
 An architecture review found that the controls stopped a model from moving money but not a wrong or
@@ -35,7 +35,6 @@ the queue. With `coverage_disputed`, no denial depends on a single model's verdi
 - A live Coverage model that reports a cap below the schedule now sends the claim to a human. How often
   that happens is unmeasured until a live run.
 
-## To deploy (not done)
-`ClaimCouncil-Gateway` (tool Lambdas) and `ClaimCouncil-Agents` (orchestrator) together, then
-`scripts/ingest.py` for the new policy-period clause. Re-run `make demo`, `make redteam` (now 25 live
-cases) and `make eval LIVE=1`: earlier live results describe the previous rules.
+## Deployment
+Deployed `ClaimCouncil-Gateway` and `ClaimCouncil-Agents`, then `scripts/ingest.py`. `make eval LIVE=1`
+has not been re-run, so the live scorecard describes the previous rules.

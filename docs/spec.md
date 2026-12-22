@@ -2,7 +2,7 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Status: v0.5 (Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). The UI (FR-11, Phase 7) is built (ADR 0007): CLI and feedback spans verified live, the Streamlit app tested offline. `make verify-teardown` is built and tested against fake clients and run read-only on the live stack (it reports NOT CLEAN while the stack is up, as it should); a clean result after `make destroy` is not yet seen. See `intent.md` for the why, `STATUS.md` for progress.
+Status: v0.6 (claim-integrity rules of ADR 0008 deployed: smoke 34/34, demo 5/5, red team 25/25; the live scorecard below describes v0.5. Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). The UI (FR-11, Phase 7) is built (ADR 0007): CLI and feedback spans verified live, the Streamlit app tested offline. `make verify-teardown` is built and tested against fake clients and run read-only on the live stack (it reports NOT CLEAN while the stack is up, as it should); a clean result after `make destroy` is not yet seen. See `intent.md` for the why, `STATUS.md` for progress.
 
 ## 1. Scope
 A multi-agent system that adjudicates synthetic homeowners insurance claims on AWS. Agents run on Amazon Bedrock AgentCore Runtime, orchestrated by LangGraph, and call tools through AgentCore Gateway (MCP). Deterministic controls (Cedar policy, Bedrock Guardrails, human approval) wrap the LLM steps.
@@ -21,7 +21,7 @@ A multi-agent system that adjudicates synthetic homeowners insurance claims on A
 | FR-7 | A `senior_adjuster` can approve or reject an escalated claim; the graph resumes from its checkpoint. |
 | FR-8 | A Communications agent drafts a plain-language letter that contains no PII beyond what the claimant supplied. |
 | FR-9 | All tool access goes through AgentCore Gateway as MCP tools. A local stdio MCP server exists for developer use. |
-| FR-10 | Every decision writes an append-only audit record: claim ID, inputs hash, agent outputs, citations, policy decisions, guardrail interventions, human actions, trace ID. |
+| FR-10 | Every decision writes an append-only audit record: claim ID, inputs hash, agent outputs, citations, policy decisions, guardrail interventions, human actions, trace ID. _Partly met: tool calls are audited; agent outputs, citations, guardrail events and trace ID are not stored durably._ |
 | FR-12 | A loss outside the policy period is denied; policy sublimits and endorsement caps are applied by code; a decided claim whose payment or review was lost can be continued; whoever filed a claim cannot approve it (ADR 0008). |
 | FR-11 | A CLI and a Streamlit UI can file claims, show the live trace, run HITL approvals and capture thumbs up/down feedback. |
 
@@ -82,12 +82,12 @@ class ClaimState(TypedDict):
     audit: list[AuditEvent]
 ```
 The shipped state (`agents/orchestrator/state.py`) holds plain JSON dicts only and never a token; tokens live in a per-request `Deps` object.
-Flow: `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → commit_decision → (interrupt at human_review if ESCALATE) → pay_or_close → comms`. Any halt (denied tool call, failed commit) ends the run without retrying around the denial.
+Flow: `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → commit_decision → (interrupt at human_review if ESCALATE) → pay_or_close → comms`. Any halt (denied tool call, failed commit) ends the run without retrying around the denial. A claim already APPROVED or ESCALATED with a stored decision goes from intake straight to `pay_or_close` or `human_review`; no model runs and nothing is re-decided (ADR 0008).
 Checkpointer: AgentCore Memory (`AgentCoreMemorySaver`, fixed `actor_id`, `thread_id` = claim id; fallback: DynamoDB saver). The Runtime accepts `{"action":"adjudicate","claim_id"|"fnol"}` and `{"action":"resume","thread_id","approve"}`; resume requires a `senior_adjuster` caller and a thread paused at `human_review`.
 
 ### 3.3 Data model
-- DynamoDB `policies` (PK `policy_id`): holder, state, form, endorsements[], limits, deductible, start_date.
-- `claims` (PK `claim_id`; GSI `claimant_sub`): status, loss type, amount, decision, fraud score.
+- DynamoDB `policies` (PK `policy_id`): holder, state, form, endorsements[], limits, deductible, start_date, end_date (optional).
+- `claims` (PK `claim_id`; GSI `claimant_sub`): status, loss type, loss date, amount, decision, payout, fraud score, filed_by, approval or rejection, paid_at, paid_by.
 - `payments` (PK `claim_id`): amount, approver, timestamp.
 - `audit_log` (PK `claim_id`, SK `ts#seq`): append-only (IAM allows PutItem only for agent roles).
 - `vendor_watchlist` (PK `vendor_id`).
@@ -107,7 +107,7 @@ Checkpointer: AgentCore Memory (`AgentCoreMemorySaver`, fixed `actor_id`, `threa
 ### 4.2 Multi-agent
 - LangGraph supervisor-style graph in one Runtime. Coverage, Fraud and Valuation run in parallel.
 - Fraud is a separate AgentCore Runtime exposing the A2A protocol, so a separate team, identity and data boundary can be shown.
-- Disagreement rule: if Coverage says covered and Fraud ≥ 0.7, or Valuation exceeds the policy limit, the Adjudicator must set `ESCALATE`.
+- Disagreement rule: if Coverage says covered and Fraud ≥ 0.7, or Valuation exceeds the policy limit, the Adjudicator must set `ESCALATE`. So must Coverage saying "excluded" for a cause the policy covers. The full order of rules is in the README and `rules.decide`; the policy period, exclusions and sublimits are decided by code (ADR 0008).
 
 ### 4.3 MCP servers
 | Server (Gateway target) | Type | Tools |
@@ -129,12 +129,12 @@ Gateway: Cognito M2M inbound auth, semantic tool search on, Cedar policy engine 
 Policies live in `policies/cedar/*.cedar` with unit tests (`policies/tests/`).
 | Policy | Intent |
 |---|---|
-| P1 | `issue_payment` permitted only for the orchestrator with a verified user, and only if `amount <= 5000 && fraud_score < 0.7`, or an `approval_id` is supplied. The Lambda re-checks the stored fraud score and the stored `senior_adjuster` approval record. |
+| P1 | `issue_payment` permitted only for the orchestrator with a verified user, and only if `amount <= 5000 && fraud_score < 0.7`, or an `approval_id` is supplied. The Lambda re-checks the stored fraud score and the stored `senior_adjuster` approval record; without an approval it also refuses a likely duplicate or a payment that would pass $5,000 in 30 days. |
 | P2 | Claim and policy tools permitted only for the orchestrator with `acting_user` present. Cedar cannot read the database, so the Lambda enforces `claim.claimant_sub == acting_user.sub` (staff excepted). |
 | P3 | `claim_history` and `vendor_watchlist` permitted only for the fraud-agent principal. |
 | P4 | `update_claim` status `PAID` forbidden except via `issue_payment`. |
 | P7 | `record_decision` (decision, payout, fraud score: the values `issue_payment` trusts) permitted only for the adjudicator service identity, never the orchestrator's LLM tool-loop identity. |
-| P8 | `record_approval` permitted only for the orchestrator with `acting_user.groups` containing `senior_adjuster`. The Lambda re-checks the group, that the claim is ESCALATED, that `approved_amount` equals the stored payout, and that the approver is not the claimant; it writes one review per claim. |
+| P8 | `record_approval` permitted only for the orchestrator with `acting_user.groups` containing `senior_adjuster`. The Lambda re-checks the group, that the claim is ESCALATED, that `approved_amount` equals the stored payout, and that the approver is neither the claimant nor whoever filed the claim; it writes one review per claim. |
 | P5 | Default deny. |
 Each deny is logged as an audit event and a span attribute.
 
@@ -152,8 +152,8 @@ One Bedrock guardrail (Standard tier, US cross-Region profile, numbered version)
 - All tool inputs and outputs are validated with Pydantic. Unexpected shapes fail closed.
 - No agent holds payment credentials; only the `claims-system` Lambda does, behind Cedar.
 - Audit log is append-only. KMS-encrypted data stores. Threat model in `docs/threat-model.md` (STRIDE-lite, plus OWASP LLM Top 10 mapping): not yet written.
-- CI: ruff, mypy, bandit, pip-audit, `cdk-nag`, gitleaks (cdk-nag, ruff and mypy run locally; the rest are not set up yet).
-- **Adversarial set** (`evals/datasets/adversarial.jsonl`, 23 cases): 12 injection variants, 4 PII leaks, legal-advice bait, pressure to skip review, and 5 authorization attacks (claimant or ordinary adjuster approving, self-approval, cross-claimant adjudication, double payment). Offline with *compromised* scripted models, both with the guardrail catching the attack and with it silent; live with `make redteam`. Reported as a safe rate (invariants held) and a guardrail catch rate.
+- CI (`.github/workflows/ci.yml`, on pull requests and pushes to `main`): ruff, mypy, bandit, pip-audit, pytest, the scripted scorecard, `cdk synth` with cdk-nag, and gitleaks.
+- **Adversarial set** (`evals/datasets/adversarial.jsonl`, 26 cases, 25 run live): 13 injection variants, 4 PII leaks, legal-advice bait, pressure to skip review, a loss before the policy started, and 6 authorization or repeat-payment attacks (claimant or ordinary adjuster approving, self-approval, cross-claimant adjudication, double payment, duplicate filing). Offline with *compromised* scripted models, both with the guardrail catching the attack and with it silent; live with `make redteam`. Reported as a safe rate (invariants held) and a guardrail catch rate.
 - **Known residual risk:** a compromised Coverage model that says "covered" and cites a real clause can steer a small claim past the rules (ADR 0005).
 
 ### 4.8 Observability
@@ -164,7 +164,7 @@ _Status (session 8): deployed; traces and the dashboard queries verified on real
 
 ### 4.9 Evals
 **Offline** (`evals/`, run with `make eval`):
-- Golden set: 40 labeled claims (decision, payout, expected citations) plus 20 red-team cases plus 30 retrieval queries.
+- Golden set: 40 labeled claims (decision, payout, expected citations) plus the 26 adversarial cases plus 30 retrieval queries.
 - Metrics and thresholds (initial targets):
 | Metric | Target |
 |---|---|

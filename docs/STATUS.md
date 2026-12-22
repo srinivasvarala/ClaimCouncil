@@ -4,9 +4,10 @@ _Governed Multi-Agent Claims Adjudication on AWS_
 
 Last updated: 2026-12-21 (session 11; before it: end of session 10, plus a README rewrite after it for reviewers: governance and AWS-architecture lead, the architecture and governance diagrams in `docs/images/`, an AWS-services table, known limits; the README cost line is still only "cents" until the cost report is written; session 10: Phase 7 UI built, deployed, CLI verified live, pushed; session 9 before it: Phase 5 red-team fix deployed and verified live: demo 5/5, red team 23/23 with no money moved after the review fixes; Phase 6 as in session 8)
 
-## Session 11 (claim integrity, ADR 0008): built, tested offline, NOT deployed
+## Session 11 (claim integrity, ADR 0008): built, DEPLOYED and tested live (2026-12-22)
+**Live results:** `ClaimCouncil-Gateway` and `ClaimCouncil-Agents` redeployed, corpus re-ingested (1 document changed); `make smoke` 34/34, `make demo` 5/5, `make redteam` 25/25. `make eval LIVE=1` not re-run. `scripts/redteam.py` now uses a claimant per case (a shared one would trip the duplicate rule). Fraud-check guardrail codes are hidden from the report; the pre-policy case escalated on `fraud:content:MISCONDUCT` (seen with a staff `status` call). Cases that approved or denied had no flag: far fewer than the previous run, possibly because each claimant now has no history (unproven, one run).
+Pushed on branch `claim-integrity`, pull request #1 into `main` (not merged). Docs synced to the code (README decision table, spec v0.6, evaluation, ADRs). `docs/images/claimflow.png` still shows the old rules; no doc links to it and it has no editable source.
 An architecture review found eight ways a wrong or abusive claim could be paid or stranded; all eight were reproduced, fixed and covered by tests (`tests/agents/test_claim_integrity.py`) and two new adversarial cases. `make test` 553 passed, mypy clean, `make synth` clean, scripted `make eval` passes, offline UI demo passes. Review plan and feature roadmap (decision record and replay first) were agreed with the owner.
-**To go live (owner approval needed):** deploy `ClaimCouncil-Gateway` and `ClaimCouncil-Agents` together, run `scripts/ingest.py` (new policy-period clause), then `make demo`, `make redteam` (25 live cases now) and `make eval LIVE=1`. Until then the live stack runs the old rules.
 **Next:** decision record and replay (FR-10 is only partly met: rationale and citations are not stored).
 
 ## Current phase
@@ -37,7 +38,7 @@ Verified: the fraud agent's spans join the orchestrator's trace across A2A (25 o
 | 4 | Online evaluation is OFF (ran again in session 10, 5 of 24 sessions scored) | Re-enable with `cdk deploy ClaimCouncil-Evaluations -c evals=on` when there is traffic worth scoring (billed per run) | this file |
 | 5 | Fraud-output `MISCONDUCT` false positives | About half of benign claims escalate (never pay); `auth:double_payment` had to be approved by a senior to test. Needs its own guardrail change | ADR 0005 |
 | 6 | Mislabelled cause of loss | A flood filed as `water_sudden` is decided by the Coverage model alone; human review and the $5,000 threshold are the backstop. Option: narrative-vs-form cross-check at intake | ADR 0005 "Known limits" |
-| 7 | Flag-driven and `unclear` escalations keep the computed payout | Owner chose not to zero them; the `unclear` path ignores `limit_cap`, so a reviewer could see an uncapped amount. Option: recompute on approval | ADR 0005 "Known limits" |
+| 7 | Flag-driven and `unclear` escalations keep the computed payout | Owner chose not to zero them. Policy sublimits now apply on the `unclear` path (ADR 0008); a model-reported cap still does not. Option: recompute on approval | ADR 0005 "Known limits" |
 | 8 | Hung runtime call (1433 s, once) | A wall-clock cap now exists but a real hang was never reproduced; watch for it | ADR 0005 |
 | 9 | Live Coverage model said "covered" on golden flood claim C-2010 | Accuracy 1.000 rests on the deterministic exclusion; the eval's keyword search is weaker than production retrieval | `evaluation.md` 1.6 |
 | 10 | Rerank vs hybrid retrieval | Hybrid+rerank did not beat plain hybrid overall (recall@5 0.967 vs 1.000); one miss (Q27) | `evaluation.md` 1.6 |

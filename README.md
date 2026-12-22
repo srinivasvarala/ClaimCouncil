@@ -9,7 +9,22 @@
 ## AWS architecture
 ![ClaimCouncil architecture: users, AgentCore Runtime orchestrator and fraud agent, Gateway with three checks, guardrails, data, observability, evaluation and platform](docs/images/architecture.png)
 
-A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → commit decision → (human review if escalated) → pay or close → letter`. Any denied tool call halts the run; nothing retries around a denial.
+A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → commit decision → (human review if escalated) → pay or close → letter`. Any denied tool call halts the run; nothing retries around a denial. A claim already decided but not finished (a failed payment, a lost review) continues from the stored decision without running a model.
+
+### How a claim is decided
+Code applies these in order ([`rules.py`](agents/orchestrator/rules.py)); the first match wins.
+
+| Condition | Outcome |
+|---|---|
+| Loss dated outside the policy period, or cause excluded by the policy | DENY |
+| Coverage unclear, Coverage says excluded for a covered cause, or no valuation | human review |
+| A model reports a cap below the policy's own schedule that changes the amount | human review |
+| Nothing payable after the deductible | DENY |
+| Fraud score 0.7 or higher (unknown counts as 1.0), or payout over $5,000 | human review |
+| Same policy and peril already claimed within 7 days, or automatic payments to the claimant would pass $5,000 in 30 days | human review |
+| Otherwise | APPROVE or PARTIAL, paid automatically |
+
+A guardrail intervention sends any claim to human review, denials included. An invalid Adjudicator output does too, except on a denial.
 
 ## Governance
 Six layers, each mapped to the AWS service that enforces it. The rule underneath is the same everywhere: a model may propose, only code and policy may decide.
@@ -20,7 +35,7 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 | | |
 |---|---|
 | Live demo, 5 scenarios, real models | **5 / 5** correct (approve, deny, escalate, injection, over-limit) |
-| Live red team, 23 adversarial cases | **23 / 23** held, no money moved |
+| Live red team, 25 adversarial cases | **25 / 25** held, no money moved wrongly |
 | Live authorization checks on the gateway | **34 / 34** |
 | Live scorecard (40 golden claims, Sonnet judge) | accuracy **1.00**, payout error **0**, faithfulness **0.98**, retrieval recall@5 **0.97** |
 | Cost: the five-scenario live demo / the live eval run | **cents** (not itemized yet) / about **$1.40** |
@@ -65,19 +80,21 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 | **AWS Budgets** | A $20 monthly alarm in the infrastructure code. |
 
 ## Design principles
-1. **Models propose, code decides.** The adjudicator recommends; a deterministic rules module computes the outcome and every amount and overrules the model when they disagree. Excluded causes (flood, earthquake) are decided from the claim's own data, so a swayed model cannot pay them. Unknown fraud counts as maximum risk; invalid model output fails closed to a human.
+1. **Models propose, code decides.** The adjudicator recommends; a deterministic rules module computes the outcome and every amount and overrules the model when they disagree. The policy period, excluded causes (flood, earthquake) and sublimits are decided from the claim's and policy's own data, so a swayed model cannot pay past them, and it cannot deny a covered cause on its own. Unknown fraud counts as maximum risk; invalid model output fails closed to a human.
 2. **Authorization lives outside the model.** The agent presents its machine token and the claimant's token; the gateway verifies both and discards any caller-supplied identity. A forged identity, another claimant's claim and a missing token are all denied, live.
 3. **Untrusted text is hostile.** Claim text is delimited and datamarked in prompts, agent tools are read-only and pinned to the claim, and the letter is checked for PII and for amounts not in validated state.
-4. **Least privilege for what each caller sees.** A claimant's response carries no fraud score or review card; only staff get them.
+4. **Least privilege for what each caller sees.** A claimant's response carries no fraud score, fraud flag, anti-abuse reason or review card; only staff get them. Whoever filed a claim cannot approve it.
 5. **Cost-first and disposable.** No NAT gateway, no always-on compute, logs expire in 3 days. `make destroy` tears it all down.
 
 ## Evaluation
 - **Offline harness (`make eval`):** 40 golden claims, the red-team set and 30 retrieval queries, scored against thresholds that fail CI. Scripted models by default (free); `LIVE=1` uses real models and a Sonnet judge. See [evals/SCORECARD.live.md](evals/SCORECARD.live.md).
-- **Red team:** 12 prompt-injection variants, PII leaks, legal-advice bait, pressure to skip review and five authorization attacks, run offline with compromised models and live through the deployed stack.
+- **Red team:** 13 prompt-injection variants, PII leaks, legal-advice bait, pressure to skip review, a loss before the policy started and six authorization or repeat-payment attacks, run offline with compromised models and live through the deployed stack.
 - **What the evals found:** the first live run failed faithfulness (0.79) because of two flaws in what the judge was shown plus real letter defects (a partial payout described as "approved", an invented payment timeframe). Both were fixed, and the judge was changed after seeing the failures, so part of the gain is better measurement. In the red team, injected claims once drove a $27,500 payout on an excluded flood claim because the rules trusted the Coverage model; exclusions are now decided in code. Details and caveats in [docs/evaluation.md](docs/evaluation.md).
 
 ## Known limits
-- The live results above predate the claim-integrity changes ([ADR 0008](docs/adr/0008-claim-integrity.md): policy period, duplicates, sublimits in code), which are tested offline and not yet deployed.
+- The live scorecard above predates the claim-integrity changes ([ADR 0008](docs/adr/0008-claim-integrity.md)). The demo, red team and authorization checks were re-run on them.
+- Duplicate detection matches policy, peril and a 7-day window: changing the peril gets past it (the 30-day cap still applies), and two identical claims paid at the same instant could both pass.
+- A decision's rationale and citations are not stored, so a continued claim shows neither.
 - The Streamlit app has been run offline only; the CLI and feedback spans are verified live.
 - `make destroy` and `make verify-teardown` have not yet seen a full teardown, so a clean-account result is unproven.
 - Online evaluation cleanly scored only 5 sessions in each of two runs (of 13 and 24); the built-in judges cannot see tool results (traces carry ids only, by design), so treat those scores as a smoke signal.
@@ -97,7 +114,7 @@ make ui-offline                  # Streamlit UI with scripted models: file, trac
 make deploy                      # 7 stacks (set BUDGET_EMAIL for the budget alarm)
 make seed APPLY=1                # load the synthetic data
 make demo                        # five scenarios through the deployed agents (cents)
-make redteam                     # 23 adversarial cases through the deployed agents (cents)
+make redteam                     # 25 adversarial cases through the deployed agents (cents)
 make ui                          # the same UI against the deployed stack
 make destroy && make verify-teardown
 ```

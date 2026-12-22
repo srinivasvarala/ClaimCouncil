@@ -10,9 +10,13 @@ All amounts are whole US dollars.
    cap (when a cap applies).
 2. **Payout.** When the cause of loss is not excluded, the payout is the payable base minus the
    deductible, or 0 when the payable base does not exceed the deductible.
-3. **Exclusions.** An excluded cause of loss pays 0. A denied claim pays 0.
+3. **Exclusions.** An excluded cause of loss pays 0, and so does a loss dated outside the policy
+   period (it is reported to the check as an excluded cause). A denied claim pays 0.
 4. **Human review.** A payout above 5,000 needs a senior adjuster. A fraud score of 0.7 or more
    with a payout above 0 needs a senior adjuster. A denied claim is not escalated.
+
+These are not all of the code's routing rules: duplicate claims, the 30-day automatic-payment limit
+and disputed coverage also go to a person (ADR 0008) and are not checked here.
 
 A large language model never sets these numbers: code applies them, and Automated Reasoning checks
 the result as a second, independent opinion (ADR 0005).

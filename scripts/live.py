@@ -69,7 +69,7 @@ def invoke(arn: str, token: str, payload: dict, session: str) -> dict:
 
     def run() -> None:
         try:
-            box.append(json.load(urllib.request.urlopen(req, timeout=CALL_TIMEOUT)))
+            box.append(json.load(urllib.request.urlopen(req, timeout=CALL_TIMEOUT)))  # nosec B310 - https URL built from our own stack outputs
         except urllib.error.HTTPError as exc:
             box.append({"status": "error", "error": f"http_{exc.code}"})
         except Exception as exc:  # noqa: BLE001 - a failed call is a result, never a crash

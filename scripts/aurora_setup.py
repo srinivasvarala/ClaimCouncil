@@ -5,7 +5,6 @@ Data API does on a cold start so the behavior is documented (see docs/adr/0002).
 Usage: AWS_PROFILE=claimcouncil uv run python scripts/aurora_setup.py
 """
 
-import sys
 import time
 
 import boto3
@@ -78,4 +77,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

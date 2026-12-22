@@ -1,0 +1,11 @@
+# Optional local hooks: `uvx pre-commit install` (once). The same checks run in CI.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff
+      - id: ruff-format

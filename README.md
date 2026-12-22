@@ -52,6 +52,8 @@ A claim flows `intake → [coverage ∥ fraud ∥ valuation] → adjudicate → 
 - **Decisions are written down:** [five ADRs](docs/adr/) record the research, the trade-offs and what was unverified at the time, then the live results. The agents ADR also lists the bugs that only a real deploy found and how they were fixed.
 - **Reviewed and fixed in the open:** an independent code review of the agent code found a cross-claimant data leak, stranded human reviews and client secrets visible in CloudFormation events; all three were fixed, tested and redeployed (see [ADR 0004](docs/adr/0004-agents-runtime-memory-identity.md)).
 - **Tests prove the controls:** agent tests use scripted models but the *real* tool Lambdas and the *real* Cedar policies (evaluated with cedarpy), so authorization results are genuine. A guard test fails the build if a secret or an account-numbered ARN reaches the repo, and the evaluation oracle is kept out of the agent images.
+- **CI gate on every push and pull request:** ruff, mypy, bandit, pip-audit, the full test suite, the scripted scorecard against the spec thresholds, `cdk synth` with cdk-nag and a gitleaks scan of the whole history, all without AWS credentials ([workflow](.github/workflows/ci.yml)).
+- **Least privilege for what each caller sees:** a claimant's response has no fraud score, review card or fraud reason codes; only staff get them.
 - **Synthetic data, public repo:** 25 policies, 40 labelled claims and a 45-clause fictional corpus, generated deterministically.
 
 ## Status and roadmap
@@ -71,7 +73,7 @@ Phase 7 is built: a CLI and a Streamlit UI file claims, show the trace, run seni
 Needs Python 3.12, `uv`, Node, Docker (for the ARM64 agent images) and an AWS account with Bedrock model access.
 ```bash
 uv sync                  # dependencies
-make test                # lint + 522 offline tests, no AWS needed
+make test                # lint + 535 offline tests, no AWS needed
 make eval                # scorecard: 40 golden claims + red team + retrieval vs the spec thresholds (scripted, free)
 make eval LIVE=1         # same with real Bedrock models and a Sonnet judge (about $1-2)
 make synth               # CDK synth with cdk-nag

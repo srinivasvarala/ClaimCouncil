@@ -44,9 +44,13 @@ project rule is no always-on compute.
 - Feedback never changes a claim or a payment.
 
 ## Known limits
-- The Runtime returns the review card (fraud score, adjudicator rationale) to whoever filed the
-  claim. The UI hides it from the claimant role, but the response still carries it. Worth a
-  server-side change later.
+- (Fixed in the repo after the first live run, not yet deployed.) The Runtime used to return the
+  review card (fraud score, adjudicator rationale), the fraud numbers in the audit trail and the
+  fraud reason codes to whoever filed the claim. `redact_for` now removes them for anyone who is not
+  staff (adjuster, senior adjuster, siu), and a new read-only `status` action lets staff fetch the
+  full view of a thread they may read. The UI keeps the claimant's and the staff views apart so
+  switching roles cannot mix them. Until `ClaimCouncil-Agents` is redeployed the live Runtime still
+  returns the old, unredacted response.
 - The scripted offline models ignore claim text, so an offline FNOL runs as the seeded claim that
   shares its policy.
 - The session's temporary users exist only while it runs; if the process is killed hard, run

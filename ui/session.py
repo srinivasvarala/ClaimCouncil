@@ -7,14 +7,21 @@ Nothing here writes to disk or logs claim text. Responses are kept in memory onl
 from typing import Any
 
 from ui.backends import Backend
-from ui.client import ROLES, FnolError, Role, build_fnol, error_message, summarize
+from ui.client import ROLES, FnolError, Role, build_fnol, error_message
 
 
 class Session:
+    """Views are kept per audience: `threads` holds what the CLAIMANT is shown (no review card, no
+    fraud numbers) and `_staff` what an adjuster or senior adjuster is shown. They are never mixed,
+    so switching roles in the UI cannot show a claimant data the server withholds from them."""
+
     def __init__(self, backend: Backend) -> None:
         self.backend = backend
         self.role: Role = "claimant"
-        self.threads: dict[str, dict[str, Any]] = {}  # thread id -> latest response
+        self.threads: dict[str, dict[str, Any]] = {}  # thread id -> the claimant's view
+        self._staff: dict[str, dict[str, Any]] = {}  # thread id -> the staff view
+        self._state: dict[str, str] = {}  # thread id -> latest status seen from any role
+        self._stale: set[str] = set()  # claimant view is older than a reviewer's decision
         self.history: list[tuple[str, Role, str]] = []  # (action, role, result code)
 
     def set_role(self, role: str) -> None:
@@ -30,8 +37,23 @@ class Session:
         self.history.append((action, who, str(out.get("error") or out.get("status"))))
         tid = out.get("thread_id")
         if tid and out.get("status") in ("completed", "halted", "pending_review"):
-            self.threads[tid] = out
+            self._state[tid] = out["status"]
+            (self.threads if who == "claimant" else self._staff)[tid] = out
+            if action == "resume":
+                self._stale.add(tid)  # what the claimant sees must be re-read
         return out
+
+    def view(self, thread_id: str, *, refresh: bool = False) -> dict[str, Any]:
+        """The thread as the CURRENT role may see it (read-only `status` call when needed)."""
+        claimant = self.role == "claimant"
+        cache = self.threads if claimant else self._staff
+        if thread_id in cache and not refresh and not (claimant and thread_id in self._stale):
+            return cache[thread_id]
+        if thread_id in self.threads or thread_id in self._staff:
+            out = self._send("status", {"action": "status", "thread_id": thread_id})
+            if claimant and out.get("status") != "error":
+                self._stale.discard(thread_id)
+        return cache.get(thread_id, {})
 
     def file_claim(self, claim_id: str) -> dict[str, Any]:
         return self._send("adjudicate", {"action": "adjudicate", "claim_id": claim_id})
@@ -57,7 +79,7 @@ class Session:
         return self._send("feedback", payload, role)
 
     def pending(self) -> list[str]:
-        return [t for t, r in self.threads.items() if summarize(r).pending]
+        return [t for t, st in self._state.items() if st == "pending_review"]
 
 
 __all__ = ["FnolError", "Session", "error_message"]

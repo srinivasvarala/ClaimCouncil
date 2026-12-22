@@ -169,7 +169,7 @@ def tab_file(s: Session) -> None:
     if tid := st.session_state.get("current"):
         st.divider()
         st.markdown(f"**Latest: thread `{tid}`**")
-        decision_card(s.threads.get(tid, {}), s.role)
+        decision_card(s.view(tid), s.role)
 
 
 def pick_thread(s: Session, key: str) -> str | None:
@@ -187,7 +187,7 @@ def tab_trace(s: Session) -> None:
     st.subheader("Trace")
     if not (tid := pick_thread(s, "trace-thread")):
         return
-    rows = trace_rows(s.threads[tid])
+    rows = trace_rows(s.view(tid))
     st.write(" → ".join(f"{'✅' if ok else '⛔'} {n}" for n, ok in node_path(rows)))
     st.dataframe(
         [{"#": r.step, "node": r.node, "event": r.kind, "detail": r.text()} for r in rows],
@@ -210,7 +210,7 @@ def tab_reviews(s: Session) -> None:
     if not pending:
         st.info("Nothing is waiting for review.")
     for tid in pending:
-        resp = s.threads[tid]
+        resp = s.view(tid)
         sm = summarize(resp)
         with st.container(border=True):
             st.markdown(

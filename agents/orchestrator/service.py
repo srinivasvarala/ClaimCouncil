@@ -3,7 +3,11 @@
 Two actions:
   adjudicate {claim_id | fnol}  -> run the graph; returns completed, halted or pending_review
   resume {thread_id, approve}   -> a senior_adjuster answers a pending human review
+  status {thread_id}            -> read-only view of a claim thread the caller may see
   feedback {thread_id, value}   -> thumbs up/down on a claim the caller may see; recorded as a span
+
+What a caller sees depends on who they are: only staff (adjuster, senior_adjuster, siu) get the
+review card and the fraud numbers; a claimant's response has them removed (`redact_for`).
 
 The caller's access token (already verified by the Runtime's JWT authorizer, and verified again by
 the gateway interceptor on every tool call) is forwarded to the gateway as X-User-Token; it is
@@ -58,6 +62,12 @@ FeedbackReason = Literal["wrong_decision", "wrong_amount", "unclear_letter", "sl
 ROLE_ORDER = ("senior_adjuster", "adjuster", "siu", "claimant")  # highest first
 
 
+class StatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["status"]
+    thread_id: str = Field(pattern=ID)
+
+
 class FeedbackRequest(BaseModel):
     """A thumbs up/down. Deliberately no free text: the span it becomes carries codes only."""
 
@@ -69,7 +79,10 @@ class FeedbackRequest(BaseModel):
 
 
 REQUEST = TypeAdapter(
-    Annotated[AdjudicateRequest | ResumeRequest | FeedbackRequest, Field(discriminator="action")]
+    Annotated[
+        AdjudicateRequest | ResumeRequest | StatusRequest | FeedbackRequest,
+        Field(discriminator="action"),
+    ]
 )
 
 
@@ -94,7 +107,32 @@ def bearer(authorization: str | None) -> str | None:
     return None
 
 
-def _summary(graph: Any, cfg: Any, thread_id: str) -> dict[str, Any]:
+STAFF = frozenset({"adjuster", "senior_adjuster", "siu"})
+FRAUD_DETAIL_KEYS = frozenset({"score", "fraud_score", "signals"})
+
+
+def redact_for(groups: list[str], out: dict[str, Any]) -> dict[str, Any]:
+    """Staff see everything. Anyone else (a claimant) gets no review card, no fraud numbers in the
+    audit trail and no fraud reason codes: they would help an attacker learn what trips detection."""
+    if STAFF & set(groups):
+        return out
+    red = dict(out)
+    red["review"] = None
+    red["audit"] = [
+        {
+            **ev,
+            "detail": {
+                k: v for k, v in (ev.get("detail") or {}).items() if k not in FRAUD_DETAIL_KEYS
+            },
+        }
+        for ev in out.get("audit") or []
+    ]
+    if out.get("reasons") is not None:
+        red["reasons"] = [r for r in out["reasons"] if "fraud" not in str(r)]
+    return red
+
+
+def _summary(graph: Any, cfg: Any, thread_id: str, groups: list[str]) -> dict[str, Any]:
     snap = graph.get_state(cfg)
     values = snap.values
     pending = snap.next == ("human_review",)
@@ -103,22 +141,25 @@ def _summary(graph: Any, cfg: Any, thread_id: str) -> dict[str, Any]:
         review = snap.tasks[0].interrupts[0].value
     status = "pending_review" if pending else "halted" if values.get("halt") else "completed"
     decision = values.get("decision") or {}
-    return {
-        "status": status,
-        "thread_id": thread_id,
-        "claim_id": values.get("claim_id"),
-        "outcome": values.get("outcome"),
-        "decision": decision.get("decision"),
-        "payout": decision.get("payout"),
-        "citations": decision.get("citations"),
-        "reasons": decision.get("reasons"),
-        "paid_amount": values.get("paid_amount"),
-        "halt": values.get("halt"),
-        "review": review,
-        "letter": values.get("letter"),
-        "guardrail": values.get("guardrail", []),
-        "audit": values.get("audit", []),
-    }
+    return redact_for(
+        groups,
+        {
+            "status": status,
+            "thread_id": thread_id,
+            "claim_id": values.get("claim_id"),
+            "outcome": values.get("outcome"),
+            "decision": decision.get("decision"),
+            "payout": decision.get("payout"),
+            "citations": decision.get("citations"),
+            "reasons": decision.get("reasons"),
+            "paid_amount": values.get("paid_amount"),
+            "halt": values.get("halt"),
+            "review": review,
+            "letter": values.get("letter"),
+            "guardrail": values.get("guardrail", []),
+            "audit": values.get("audit", []),
+        },
+    )
 
 
 def _pending_state(deps: Deps, claim_id: str) -> str:
@@ -134,21 +175,40 @@ def _pending_state(deps: Deps, claim_id: str) -> str:
     return "pending" if claim.get("status") == "ESCALATED" else "stale"
 
 
-def _feedback(graph: Any, deps: Deps, req: FeedbackRequest, groups: list[str]) -> dict[str, Any]:
-    """Record a vote on the trace. The caller must be allowed to read the claim: the gateway
-    decides (a claimant cannot vote on someone else's claim). No model call, no graph run."""
-    cfg: Any = {"configurable": {"thread_id": req.thread_id, "actor_id": CHECKPOINT_ACTOR}}
+def _readable_thread(
+    graph: Any, deps: Deps, thread_id: str
+) -> tuple[str | None, dict[str, Any] | None]:
+    """(claim id, None) when the caller may read this thread's claim, else (None, error response).
+    The gateway decides: a claimant cannot read someone else's claim."""
+    cfg: Any = {"configurable": {"thread_id": thread_id, "actor_id": CHECKPOINT_ACTOR}}
     claim_id = graph.get_state(cfg).values.get("claim_id")
     if not claim_id:
-        return {"status": "error", "error": "not_found"}
+        return None, {"status": "error", "error": "not_found"}
     state = _pending_state(deps, str(claim_id))
     if state in ("forbidden", "unavailable"):  # 'pending' and 'stale' mean the caller could read it
-        return {"status": "error", "error": state}
+        return None, {"status": "error", "error": state}
+    return str(claim_id), None
+
+
+def _status(graph: Any, deps: Deps, req: StatusRequest, groups: list[str]) -> dict[str, Any]:
+    _claim_id, err = _readable_thread(graph, deps, req.thread_id)
+    if err:
+        return err
+    cfg: Any = {"configurable": {"thread_id": req.thread_id, "actor_id": CHECKPOINT_ACTOR}}
+    return _summary(graph, cfg, req.thread_id, groups)
+
+
+def _feedback(graph: Any, deps: Deps, req: FeedbackRequest, groups: list[str]) -> dict[str, Any]:
+    """Record a vote on the trace. The caller must be allowed to read the claim. No model call,
+    no graph run."""
+    claim_id, err = _readable_thread(graph, deps, req.thread_id)
+    if err:
+        return err
     role = next((g for g in ROLE_ORDER if g in groups), "none")
     with telemetry.span(
         "claim.feedback",
         {
-            "claim.id": str(claim_id),
+            "claim.id": claim_id,
             "session.id": req.thread_id,
             "feedback.value": req.value,
             "feedback.score": 1 if req.value == "up" else -1,
@@ -198,6 +258,8 @@ def _handle(payload: Any, authorization: str | None, rt: Runtime) -> dict[str, A
 
     if isinstance(req, FeedbackRequest):
         return _feedback(graph, deps, req, groups)
+    if isinstance(req, StatusRequest):
+        return _status(graph, deps, req, groups)
 
     if isinstance(req, ResumeRequest):
         if "senior_adjuster" not in groups:
@@ -210,7 +272,7 @@ def _handle(payload: Any, authorization: str | None, rt: Runtime) -> dict[str, A
         except ReviewNotRecorded as exc:
             # The review is still pending and can be retried; say why, with a safe reason code.
             return {"status": "error", "error": "review_not_recorded", "reason": str(exc)}
-        return _summary(graph, cfg, req.thread_id)
+        return _summary(graph, cfg, req.thread_id, groups)
 
     thread_id = req.claim_id or f"fnol-{uuid.uuid4().hex[:12]}"
     cfg = {"configurable": {"thread_id": thread_id, "actor_id": CHECKPOINT_ACTOR}}
@@ -222,7 +284,7 @@ def _handle(payload: Any, authorization: str | None, rt: Runtime) -> dict[str, A
         if state == "pending":
             # A review is already pending for this claim: report it; never start a second run, which
             # would discard the pending interrupt.
-            return _summary(graph, cfg, thread_id)
+            return _summary(graph, cfg, thread_id, groups)
         if snap.values:
             # The claim's thread holds a finished run. Start from a clean thread so nothing from
             # that run (a halt flag, an outcome, a decision) can leak into this one.
@@ -234,4 +296,4 @@ def _handle(payload: Any, authorization: str | None, rt: Runtime) -> dict[str, A
     else:
         init["fnol"] = req.fnol.model_dump(mode="json") if req.fnol else {}
     graph.invoke(init, cfg)
-    return _summary(graph, cfg, thread_id)
+    return _summary(graph, cfg, thread_id, groups)

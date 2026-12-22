@@ -64,7 +64,7 @@ def m2m_token(name: str) -> str:
         body,
         {"Authorization": f"Basic {basic}", "Content-Type": "application/x-www-form-urlencoded"},
     )
-    return json.load(urllib.request.urlopen(req, timeout=30))["access_token"]
+    return json.load(urllib.request.urlopen(req, timeout=30))["access_token"]  # nosec B310 - https URL built from our own stack outputs
 
 
 def rpc(method: str, params: dict, bearer: str | None, user_token: str | None = None):
@@ -75,7 +75,7 @@ def rpc(method: str, params: dict, bearer: str | None, user_token: str | None = 
         headers["X-User-Token"] = user_token
     payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
     try:
-        r = urllib.request.urlopen(urllib.request.Request(URL, payload, headers), timeout=60)
+        r = urllib.request.urlopen(urllib.request.Request(URL, payload, headers), timeout=60)  # nosec B310 - https URL built from our own stack outputs
         return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as exc:
         return exc.code, {}

@@ -28,8 +28,10 @@ def test_escalation_pauses_and_a_senior_adjuster_resumes_it_later(seeded):
     claim = scenario_claim("suspicious_theft")
     svc = Service(claim)
     out = svc.call({"action": "adjudicate", "claim_id": claim.claim_id}, claimant(claim))
-    assert out["status"] == "pending_review" and out["review"]["payout"] == 2990
-    assert out["review"]["claim_id"] == claim.claim_id and out["paid_amount"] is None
+    assert out["status"] == "pending_review" and out["payout"] == 2990
+    assert out["review"] is None and out["paid_amount"] is None  # the claimant gets no review card
+    card = svc.call({"action": "status", "thread_id": out["thread_id"]}, SENIOR)["review"]
+    assert card["payout"] == 2990 and card["claim_id"] == claim.claim_id
 
     # Asking again must not start a second run (that would discard the pending review).
     again = svc.call({"action": "adjudicate", "claim_id": claim.claim_id}, claimant(claim))
@@ -241,3 +243,63 @@ def test_feedback_on_an_unknown_thread_is_not_found(seeded):
         {"action": "feedback", "thread_id": "no-such-thread", "value": "up"}, claimant(claim)
     )
     assert got == {"status": "error", "error": "not_found"}
+
+
+# --- what each caller may see (the review card and fraud numbers are staff only) ---------------------
+def _fraud_keys(resp):
+    return {k for ev in resp["audit"] for k in ev["detail"]} & {"score", "fraud_score", "signals"}
+
+
+def test_a_claimant_never_receives_the_review_card_or_fraud_numbers(seeded):
+    claim = scenario_claim("suspicious_theft")  # fraud score is high and the claim escalates
+    out = _finished(Service(claim), claim)
+    assert out["review"] is None and _fraud_keys(out) == set()
+    assert not any("fraud" in r for r in out["reasons"] or [])
+    assert (
+        out["status"] == "pending_review" and out["decision"] == "ESCALATE"
+    )  # still useful to them
+
+
+@pytest.mark.parametrize("group", ["adjuster", "senior_adjuster", "siu"])
+def test_staff_get_the_full_view(seeded, group):
+    claim = scenario_claim("suspicious_theft")
+    svc = Service(claim)
+    out = _finished(svc, claim)
+    staff = svc.call(
+        {"action": "status", "thread_id": out["thread_id"]}, {"sub": "s", "groups": [group]}
+    )
+    assert staff["review"]["fraud_score"] > 0 and {"score", "signals"} <= _fraud_keys(staff)
+    assert any("fraud" in r for r in staff["reasons"])
+
+
+def test_status_is_read_only_and_limited_to_claims_the_caller_may_read(seeded):
+    claim = scenario_claim("suspicious_theft")
+    svc = Service(claim)
+    out = _finished(svc, claim)
+    before = (stored(seeded, claim.claim_id)["status"], payment(seeded, claim.claim_id))
+    own = svc.call({"action": "status", "thread_id": out["thread_id"]}, claimant(claim))
+    assert own["status"] == "pending_review" and own["review"] is None
+    other = {"sub": "claimant-099", "groups": ["claimant"]}
+    assert svc.call({"action": "status", "thread_id": out["thread_id"]}, other) == {
+        "status": "error",
+        "error": "forbidden",
+    }
+    assert svc.call({"action": "status", "thread_id": "nope"}, claimant(claim)) == {
+        "status": "error",
+        "error": "not_found",
+    }
+    assert svc.call({"action": "status", "thread_id": out["thread_id"], "x": 1}, SENIOR) == {
+        "status": "error",
+        "error": "invalid_request",
+    }
+    assert (stored(seeded, claim.claim_id)["status"], payment(seeded, claim.claim_id)) == before
+
+
+def test_redact_for_leaves_everything_else_untouched():
+    from agents.orchestrator.service import redact_for
+
+    out = {"status": "completed", "payout": 5, "review": {"x": 1}, "reasons": None, "audit": []}
+    got = redact_for(["claimant"], out)
+    assert got["review"] is None and got["payout"] == 5 and got["reasons"] is None
+    assert redact_for([], out)["review"] is None  # no group at all is not staff
+    assert redact_for(["adjuster"], out) is out

@@ -132,7 +132,7 @@ def execute(s: Session, line: str, out: TextIO) -> bool:
                 _show(out, s, s.resume(arg[0], arg[1] == "approve", " ".join(arg[2:]) or None))
         elif cmd in ("trace", "letter"):
             tid = _thread(s, arg)
-            resp = s.threads.get(tid or "")
+            resp = s.view(tid or "")
             if not resp:
                 out.write("  no such thread in this session\n")
             elif cmd == "trace":

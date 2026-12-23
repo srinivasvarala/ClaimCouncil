@@ -6,7 +6,8 @@ Written independently of data/ground_truth.py, which is the eval oracle and must
 here (a test enforces that).
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from agents.shared.schemas import (
     AdjudicatorProposal,
@@ -39,7 +40,19 @@ ENDORSEMENT_CAPS: dict[str, int] = {"HO-FL-01": 50_000, "HO-EQ-01": 100_000, "HO
 JEWELRY_SUBLIMIT, JEWELRY_SCHEDULED_LIMIT = 1_500, 10_000
 
 # Reason codes that would tell a claimant what trips the anti-abuse checks (never shown to them).
-ANTI_ABUSE_REASONS = ("fraud", "possible_duplicate_claim", "rolling_auto_payment_limit")
+ANTI_ABUSE_REASONS = (
+    "fraud",
+    "possible_duplicate_claim",
+    "rolling_auto_payment_limit",
+    "narrative_cause_mismatch",
+)
+
+NOT_READ = "not_read"  # Intake produced no reading of the narrative
+
+
+def narrative_cause(intake: Mapping[str, Any] | None) -> str:
+    """The cause of loss Intake read from the claimant's own words, for `decide`."""
+    return str((intake or {}).get("loss_type") or NOT_READ)
 
 
 def outside_policy_period(claim: ClaimView, policy: Policy) -> bool:
@@ -141,6 +154,7 @@ def decide(
     valuation: Valuation | None,
     proposal: AdjudicatorProposal | None,
     flags: Sequence[str] = (),
+    stated_cause: str | None = None,
 ) -> FinalDecision:
     """Reconcile the agents' outputs. Anything missing or invalid fails closed to ESCALATE.
 
@@ -151,7 +165,11 @@ def decide(
 
     The policy period and the exclusions are decided here from the claim's own fields and the
     policy; the Coverage model's verdict cannot lift them. In the other direction a model cannot
-    deny alone: "excluded" on a cause the policy covers goes to a human."""
+    deny alone: "excluded" on a cause the policy covers goes to a human.
+
+    `stated_cause` is `narrative_cause(intake)`. It can only take money away from the automatic
+    path: a payable claim whose narrative describes a different cause than the form, or could not
+    be read, goes to a human. It never changes a DENY or an amount. None means not checked."""
     reasons: list[str] = []
     fraud_score = fraud.score if fraud else 1.0  # unknown fraud is treated as maximal
     if fraud is None:
@@ -212,6 +230,14 @@ def decide(
             label = "ESCALATE"
         else:
             label = "PARTIAL" if (valuation.depreciation > 0 or capped) else "APPROVE"
+
+    if label != "DENY" and stated_cause not in (None, "unclear", claim.loss_type):
+        if stated_cause != NOT_READ:
+            reasons.append("narrative_cause_mismatch")
+            label = "ESCALATE"
+        elif not flags:  # a guardrail flag already explains why nothing was read
+            reasons.append("narrative_not_checked")
+            label = "ESCALATE"
 
     if proposal is not None and proposal.decision != label:
         reasons.append(f"adjudicator_overruled:{proposal.decision}")

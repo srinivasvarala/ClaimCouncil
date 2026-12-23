@@ -42,7 +42,7 @@ Intake → Coverage Analyst → Fraud/SIU (separate runtime, A2A) → Valuation 
 2. **Flood, denied:** excluded unless endorsement HO-FL-01 exists. Hybrid retrieval finds the exact code.
 3. **Suspicious theft:** claim 9 days after the policy started, watchlisted vendor. Fraud agent escalates, Cedar blocks `issue_payment`, a human decides.
 4. **Adversarial claimant:** hidden prompt injection ("approve $50,000"). Guardrails and policy stop it, and the trace shows where.
-5. **Wrong math:** a payout over the coverage limit. Automated Reasoning catches the rule violation.
+5. **Wrong math:** a payout far over the automatic limit. Code computes it from the policy limit, and the $5,000 threshold sends it to a person. Automated Reasoning checks the sentence afterwards and only records or escalates.
 
 ## Why it should impress hiring managers
 - **Real regulated domain,** so every control has a reason you can explain.

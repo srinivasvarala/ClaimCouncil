@@ -27,6 +27,47 @@ class ReviewAnswer(BaseModel):
 
 
 TERMINAL_DENIALS = {"denied:not_escalated", "denied:conflict"}
+CLAUSE_CHARS = 500
+
+
+def cited_clauses(evidence: list[dict[str, str]], citations: list[str]) -> list[dict[str, str]]:
+    """The wording of each cited clause, cut from the passages Coverage actually retrieved. A clause
+    that code cited without Coverage retrieving it has no text here."""
+    out = []
+    for clause in citations:
+        marker = f"[{clause}]"
+        for passage in evidence:
+            start = passage.get("text", "").find(marker)
+            if start >= 0:
+                body = passage["text"][start + len(marker) :].split("\n## [")[0]
+                out.append({"id": clause, "text": " ".join(body.split())[:CLAUSE_CHARS]})
+                break
+    return out
+
+
+def review_evidence(state: ClaimState, d: FinalDecision) -> dict[str, Any]:
+    """What the reviewer needs to judge the claim. Shown to STAFF only (service.redact_for drops
+    the whole card for anyone else). The narrative is the screened one in state: masked, or
+    withheld if the guardrail blocked it."""
+    claim = state.get("claim") or {}
+    coverage = state.get("coverage") or {}
+    return {
+        "claim_id": d.claim_id,
+        "decision": d.decision,
+        "payout": d.payout,
+        "fraud_score": d.fraud_score,
+        "reasons": d.reasons,
+        "citations": d.citations,
+        "rationale": d.rationale,
+        "narrative": claim.get("description"),
+        "claimed_cause": claim.get("loss_type"),
+        "narrative_cause": (state.get("intake") or {}).get("loss_type"),
+        "claimed_amount": claim.get("claimed_amount"),
+        "coverage_verdict": coverage.get("verdict"),
+        "coverage_rationale": coverage.get("rationale"),
+        "clauses": cited_clauses(state.get("evidence") or [], d.citations),
+        "fraud_signals": (state.get("fraud") or {}).get("signals") or [],
+    }
 
 
 class ReviewNotRecorded(Exception):
@@ -36,17 +77,8 @@ class ReviewNotRecorded(Exception):
 def make_human_review(deps: Deps):
     def human_review(state: ClaimState) -> dict[str, Any]:
         d = FinalDecision.model_validate(state["decision"])
-        answer = interrupt(  # <- the graph stops here until a reviewer resumes it
-            {
-                "claim_id": d.claim_id,
-                "decision": d.decision,
-                "payout": d.payout,
-                "fraud_score": d.fraud_score,
-                "reasons": d.reasons,
-                "citations": d.citations,
-                "rationale": d.rationale,
-            }
-        )
+        # The graph stops here until a reviewer resumes it.
+        answer = interrupt(review_evidence(state, d))
         try:
             review = ReviewAnswer.model_validate(answer)
             result = deps.gw.data(

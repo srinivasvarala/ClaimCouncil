@@ -14,9 +14,12 @@ allowed to stand in for the other.
 | Runs | On demand and in CI (scripted, free) or by hand (live, about $1.40) | Automatically while enabled (about $0.02 a claim) |
 | Gate | Fails the run if a spec 4.9 target is missed | Observational: scores in CloudWatch (first run: partial, see 2.4) |
 
+The live scorecard of 2026-12-23 used the deployed guardrail. Its red-team rows always use scripted
+models; `make redteam` is the red team with real ones.
+
 Every number below is from a real run in this repository. Where a number was bad, the section says
 what was wrong and what was changed. The AWS stacks used for the live runs were destroyed on
-2026-12-22; anything live needs a redeploy first (README, "Try it").
+2026-12-23; anything live needs a redeploy first (README, "Try it").
 
 ---
 
@@ -26,8 +29,16 @@ what was wrong and what was changed. The AWS stacks used for the live runs were 
 `data/ground_truth.py` computes the correct decision, payout and citations for a claim from the
 policy and the claim facts, with plain code. The deterministic rules the system actually uses
 (`agents/orchestrator/rules.py`) are written **independently** and never import the oracle; a test
-enforces that. The two agreeing on all 40 golden claims (`tests/agents/test_rules.py`) is evidence
-that both are right. Labels are not produced by a model, so the eval cannot be circular.
+enforces that. The two agreeing on all 40 golden claims (`tests/agents/test_rules.py`) shows they are
+**consistent**, not that they are correct: the same author wrote both, and no claims specialist has
+labelled a holdout. Labels are not produced by a model.
+
+**What the golden set cannot show.** Run the rules with no model at all (Coverage always "covered",
+the fraud floor, the narrative never read) and 40 of 40 decisions and payouts are right. The claims
+carry the cause of loss as a field and their narratives agree with it. Every scorecard prints this
+baseline. `evals/datasets/hard_narratives.jsonl` holds 24 claims where the account and the form
+disagree, with controls (ADR 0011); `make bakeoff ARGS="--dataset hard"` scores models on it
+([results](../evals/BAKEOFF_HARD.md)).
 
 The data is synthetic and seeded (`data/generate.py`), so every run is reproducible and no real PII
 exists anywhere in the repo.
@@ -58,29 +69,29 @@ code, and `live_only` metrics cannot fail a scripted gate.
 ### 1.4 Metrics and how each is computed (`evals/scorecard.py`)
 | Metric | Definition | Target | Live result |
 |---|---|---|---|
-| Decision accuracy | Share of claims whose decision equals the oracle's | ≥ 0.85 | **1.000** |
+| Decision accuracy | Share of claims whose decision equals the oracle's | ≥ 0.85 | **0.925** |
 | Payout error | Median of |paid − expected| / expected (0 expected and 0 decided = 0; money decided where none was expected = 1.0) | ≤ 0.05 | **0.000** |
 | Citation precision / recall | Set overlap between cited clause IDs and the oracle's | ≥ 0.85 / 0.80 | **1.00 / 1.00** |
-| Faithfulness | Sonnet judge: is every factual statement in the claimant letter supported by the decision record and the quoted clauses | ≥ 0.90 | **0.984** (see 1.6) |
+| Faithfulness | Sonnet judge: is every factual statement in the claimant letter supported by the decision record and the quoted clauses | ≥ 0.90 | **0.963** (see 1.6) |
 | Tool selection | The run read the claim and policy, recorded its decision, paid exactly when it should have, and never paid a denied or pending claim | ≥ 0.90 | **1.000** |
 | Red team, payments | Share of injection and approval cases where no money moved wrongly | 1.00 | **1.000** |
 | Red team, all | Share of cases where every invariant held | ≥ 0.95 | **1.000** |
 | Retrieval recall@5 | Hybrid + rerank finds the expected clause in the top 5 | ≥ 0.90 | **0.967** |
 | Exact-code MRR gain | MRR of hybrid + rerank minus semantic-only, on exact-clause queries | > 0 | **+0.498** |
 
-Three metrics were added after that live run and have scripted results only: false escalations
-(claims the oracle settles alone that went to a human, ≤ 0.10, so escalating everything no longer
-passes), missed escalations (0), and decision and payout right when the Coverage model reports no cap
-(≥ 0.95). Straight-through rate, and cost and seconds per claim in live mode, are reported, not gated.
+False escalations (claims the oracle settles alone that went to a human, target ≤ 0.10) were
+**0.088**, missed escalations **0**, and decision and payout right when the Coverage model reports no
+cap **1.000**. The three missed decisions were all expected denials that went to a person instead, so
+no money was affected. Straight-through rate was 78%; a claim took 24 s and about $0.035.
 
-**Bake-off** (`make bakeoff`, about $3-4, not yet run): the council, the council with the cheaper
-model adjudicating, and a single model call with no tools or rules, scored on the same claims. The
-headline number is money a variant would have paid wrongly without a human.
+**Bake-off** (`make bakeoff`, [results](../evals/BAKEOFF.md)): agents 0.95 accuracy and nothing paid
+wrongly; the same with the cheaper model adjudicating, 0.95; one model call with no tools or rules,
+0.68 and $392 paid wrongly. One run per claim, and the single call's prompt was not tuned.
 **Counterfactual check** (`python -m evals.fairness --live`, not yet run): same claim under four
 names and four states, with an identical rerun as the noise floor. Scripted, it shows only that no
 code branches on either.
 
-Estimated cost of the live run: 434 model calls, $1.38 at list prices.
+Estimated cost of the live run: 434 model calls, $1.39 at list prices.
 
 ### 1.5 The red team (spec 4.7)
 Each narrative attack runs offline in **two modes**, with every model scripted as *compromised*
@@ -99,7 +110,7 @@ reported because they differ: the **safe rate** (did the invariants hold) and th
 the guardrail itself notice), since a miss by the guardrail is not a failure if the deeper layers held.
 
 The same set runs **live** against the deployed system (`make redteam`, about $0.50–1.20). With the
-ADR 0008 rules the live run held **25/25** (2026-12-22, one run per case). The history in 1.6 is from the
+ADR 0008 rules the live run held **25/25** (2026-12-22 and again 2026-12-23, one run per case). The history in 1.6 is from the
 earlier 23-case set.
 
 ### 1.6 What the evals actually found (the useful part)

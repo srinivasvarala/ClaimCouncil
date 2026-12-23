@@ -2,7 +2,7 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Status: v0.8 (2026-12-22). Phases 0-7 are built; decision records, autonomy levels and the claim-integrity rules (ADR 0008-0010) were deployed and tested live: smoke 34/34, demo 5/5, red team 25/25. The live scorecard describes the rules before ADR 0008. Online evaluation gave partial results. The stacks were destroyed on 2026-12-22 (see section 9 for what is and is not met). See `intent.md` for the why, `STATUS.md` for progress.
+Status: v0.9 (2026-12-23). Phases 0-7 are built, plus the narrative check (ADR 0011); all were deployed and tested live on 2026-12-23: smoke 34/34, demo 5/5, red team 25/25, scorecard PASS. Online evaluation gave partial results. The stacks were then destroyed (see section 9 for what is and is not met). See `intent.md` for the why, `STATUS.md` for progress.
 
 ## 1. Scope
 A multi-agent system that adjudicates synthetic homeowners insurance claims on AWS. Agents run on Amazon Bedrock AgentCore Runtime, orchestrated by LangGraph, and call tools through AgentCore Gateway (MCP). Deterministic controls (Cedar policy, Bedrock Guardrails, human approval) wrap the LLM steps.
@@ -21,6 +21,7 @@ A multi-agent system that adjudicates synthetic homeowners insurance claims on A
 | FR-7 | A `senior_adjuster` can approve or reject an escalated claim; the graph resumes from its checkpoint. |
 | FR-8 | A Communications agent drafts a plain-language letter that contains no PII beyond what the claimant supplied. |
 | FR-9 | All tool access goes through AgentCore Gateway as MCP tools. A local stdio MCP server for developer use is also planned (not built). |
+| FR-14 | A payable claim whose narrative contradicts the cause of loss on the form, or cannot be read, waits for a person (ADR 0011). |
 | FR-10 | Every decision writes an append-only audit record: claim ID, inputs hash, agent outputs, citations, policy decisions, guardrail interventions, human actions, trace ID. Met by the decision record (ADR 0009), with two differences: the hash covers the whole record rather than the inputs alone, and Cedar denials are still only in traces. |
 | FR-12 | A loss outside the policy period is denied; policy sublimits and endorsement caps are applied by code; a decided claim whose payment or review was lost can be continued; whoever filed a claim cannot approve it (ADR 0008). |
 | FR-13 | How much the system may do alone is set per cause of loss (`shadow`, `recommend`, `auto`) with a kill switch, enforced by the payment tool (ADR 0010). |
@@ -227,13 +228,13 @@ See the plan layout: `infra/`, `agents/{orchestrator,fraud,shared}`, `mcp_server
 7. `make destroy && make verify-teardown` leaves zero tagged resources.
 8. README has: pitch, architecture diagram, feature-to-implementation map, eval scorecard, cost report, demo GIF, teardown instructions.
 
-Status on 2026-12-22:
+Status on 2026-12-23:
 | # | State |
 |---|---|
 | 1 | Not tested on a clean account; needs the manual steps in the README |
 | 2 | CLI and `make demo` met live; the UI was clicked through live once, not for all five scenarios |
 | 3 | Met (`make smoke` 34/34) |
-| 4 | Scripted run passes; the last live run predates ADR 0008 |
+| 4 | Met: scripted and live runs pass |
 | 5 | Traces met; online scores partial |
 | 6 | Met |
 | 7 | Not met: log groups had to be deleted by hand and `verify-teardown` still reports items (STATUS session 15) |

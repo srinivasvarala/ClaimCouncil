@@ -13,6 +13,7 @@ partial, deny or escalate, computes a payout with code, and pays small clean cla
 | Fraud score | Rules set a floor; the model may only raise it, by at most 0.30 |
 | Payout | Code |
 | Outcome | Code (`rules.py`); the Adjudicator model only proposes |
+| Does the account match the cause on the form | Intake model; a mismatch can only send the claim to a person (ADR 0011) |
 | Payment | Payment tool, under Cedar and the autonomy setting; a senior adjuster above the limits |
 
 ## Models
@@ -36,7 +37,8 @@ A senior adjuster approves or rejects escalated claims. Autonomy is set per caus
 reviewer work queue, second approver or appeal path.
 
 ## Known failure modes
-- A mislabelled cause of loss is judged by the Coverage model alone.
+- A mislabelled cause of loss is caught only if Intake or Coverage notices it; neither has been
+  measured on this.
 - The output guardrail has flagged ordinary fraud discussion as misconduct, sending benign claims to
   a human.
 - Claimant-declared values drive payout and fraud score; no evidence is read.

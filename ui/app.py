@@ -24,9 +24,14 @@ from ui import backends
 from ui.backends import Backend, scenarios
 from ui.client import (
     FEEDBACK_REASONS,
+    MISMATCH_DEMO,
+    MISMATCH_TITLE,
     ROLE_LABEL,
     ROLES,
     FnolError,
+    can_approve,
+    card_sections,
+    decision_label,
     error_message,
     letter_text,
     money,
@@ -97,7 +102,7 @@ def decision_card(resp: dict[str, Any], role: str) -> None:
         return
     cols = st.columns(5)
     cols[0].metric("Status", status_label(sm.status))
-    cols[1].metric("Decision", sm.decision or "-")
+    cols[1].metric("Decision", decision_label(sm))
     cols[2].metric("Computed payout", money(sm.payout))
     cols[3].metric("Outcome", sm.outcome or "-")
     cols[4].metric("Paid", money(sm.paid))
@@ -133,6 +138,16 @@ def tab_file(s: Session) -> None:
                     else f"Filed {sc.claim_id}.",
                 )
                 st.rerun()
+        if st.button(f"{MISMATCH_TITLE} (new claim)", key="sc-mismatch"):
+            form = {**MISMATCH_DEMO, "loss_date": date.today() - timedelta(days=7)}
+            with st.spinner("Adjudicating (about a minute live)..."):
+                out = s.file_fnol(form)
+            st.session_state["current"] = out.get("thread_id")
+            flash(
+                "err" if out.get("status") == "error" else "ok",
+                error_message(out.get("error")) if out.get("error") else "Claim filed.",
+            )
+            st.rerun()
     with st.form("fnol"):
         st.markdown("**New claim (first notice of loss)**")
         c1, c2, c3 = st.columns(3)
@@ -219,16 +234,17 @@ def tab_reviews(s: Session) -> None:
                 f"**{sm.claim_id}** · proposed payout **{money(sm.payout)}** · thread `{tid}`"
             )
             if s.role != "claimant" and (card := review_card(resp)):
-                st.caption(
-                    f"Fraud score {card.get('fraud_score')} · cited: {', '.join(card.get('citations') or [])}"
-                )
-                st.text(str(card.get("rationale") or "")[:600])
+                for heading, text in card_sections(card):
+                    st.markdown(f"**{heading}**")
+                    st.text(text)  # never markdown: it holds claimant and model text
             note = st.text_input(
                 "Note (optional, stored with the approval)", key=f"note-{tid}", max_chars=500
             )
             a, b, _ = st.columns([1, 1, 4])
+            if not can_approve(sm):
+                a.caption("Nothing payable: this claim can only be rejected.")
             for col, approve, label in ((a, True, "Approve"), (b, False, "Reject")):
-                if col.button(label, key=f"{label}-{tid}"):
+                if (not approve or can_approve(sm)) and col.button(label, key=f"{label}-{tid}"):
                     out = s.resume(tid, approve, note or None)
                     if out.get("status") == "error":
                         flash("err", error_message(out.get("error")))
@@ -236,7 +252,7 @@ def tab_reviews(s: Session) -> None:
                         st.session_state["current"] = tid
                         flash(
                             "ok",
-                            f"{label}d: outcome {out.get('outcome')}, paid {money(summarize(out).paid)}.",
+                            f"{'Approved' if approve else 'Rejected'}: outcome {out.get('outcome')}, paid {money(summarize(out).paid)}.",
                         )
                     st.rerun()
 
@@ -262,7 +278,12 @@ def tab_feedback(s: Session) -> None:
         st.rerun()
 
 
+# Smaller result tiles, so "completed" and "REJECTED" are not cut off in a fifth of the width.
+TILE_CSS = '<style>[data-testid="stMetricValue"] { font-size: 1.5rem; }</style>'
+
+
 def main() -> None:
+    st.markdown(TILE_CSS, unsafe_allow_html=True)  # a constant: no user or model text
     st.title("🏛️ ClaimCouncil")
     backend = backend_or_gate()
     if backend is None:

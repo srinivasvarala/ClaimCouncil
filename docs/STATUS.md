@@ -2,13 +2,20 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Last updated: 2026-12-22 (session 15). Start with Current state; sessions follow, newest first.
+Last updated: 2026-12-23 (session 16). Start with Current state; sessions follow, newest first.
 
-## Current state (2026-12-22)
-- **Built and merged:** phases 0-7, claim integrity (ADR 0008), decision record and replay (ADR 0009), autonomy levels and kill switch (ADR 0010), governance pack, demo video. 577 offline tests.
-- **Last live results:** `make smoke` 34/34, `make demo` 5/5, `make redteam` 25/25 (sessions 11 and 12). The live scorecard predates ADR 0008.
-- **AWS:** project stacks destroyed; nothing from them is running (session 15).
+## Current state (2026-12-23)
+- **Built:** phases 0-7, claim integrity (ADR 0008), decision record and replay (ADR 0009), autonomy levels and kill switch (ADR 0010), governance pack, and session 16 (narrative check, ADR 0011; fuller review card; hard set; demo script and new video). 617 offline tests.
+- **Last live results (2026-12-23):** `make smoke` 34/34, `make demo` 5/5, `make redteam` 25/25, live scorecard PASS with the real guardrail, both bake-offs.
+- **AWS:** all 7 stacks destroyed on 2026-12-23. The 5 empty CDK helper log groups it left were deleted by hand (owner approved). `verify-teardown` now lists only expected items: two deleted user pools (tag index lag), two KMS keys pending deletion (until 2026-12-29 and 12-30) and the CDK bootstrap.
 - **Next:** see "Next" below and the open items table.
+
+## Session 16 (interview review, 2026-12-23)
+A review found the eval does not show the models matter: with no model at all the rules get 40/40 golden decisions and payouts. Built, offline only: the narrative cause check (ADR 0011); `evals/datasets/hard_narratives.jsonl` (24 cases, **labels not yet reviewed by the owner**) and `make bakeoff ARGS="--dataset hard"`; a no-model baseline and a guardrail label on every scorecard; a review card with the account, both causes, clause text and fraud signals; no Approve on $0; a mislabelled-flood demo (UI button, CLI `mislabelled` and `review`); `docs/DEMO.md`; a shorter README with services moved to `docs/aws-services.md`. Also fixed a rare test flake (a random claim id could contain "078").
+**Live run (same day, owner approved):** rebuilt all 7 stacks in the README order (worked first time on the bootstrapped account). Smoke 34/34, demo 5/5, red team 25/25. Scorecard with the real guardrail: accuracy 0.925, payout error 0, faithfulness 0.963, needless reviews 8.8%, about $1.39. Golden bake-off: agents 0.95, cheaper adjudicator 0.95, single call 0.675 and $392 paid wrongly. Hard set: rules alone 0/15 ($36,300 wrongly), agents 14/15 ($2,200), single call 3/15 (denied the other 12, escalated all 9 controls). Video re-recorded with the flood scene. Then destroyed.
+**Learned:** the Coverage model already catches the mislabelled cases, so the new check is a second line; one self-contradicting story (H-14) passed both and was approved; the cheaper adjudicator matches Sonnet.
+**Next:** owner reviews the 24 hard-case labels and rehearses `docs/DEMO.md`. Optional: architecture diagrams, counterfactual check, cost report.
+**Live resources:** none from the project stacks.
 
 ## Session 15 (first teardown, 2026-12-22 local)
 `make destroy` removed all 7 stacks with no errors. `make verify-teardown` then found 10 small log groups (9 from CDK custom-resource Lambdas, 8 of them with no retention; 1 from an old AgentCore fraud runtime). They were deleted by hand with the owner's approval. The check still reports NOT CLEAN for three things: the deleted user pool (tag index lag), the KMS key (pending deletion until 2026-12-29) and the `CDKToolkit` bootstrap stack. No DB snapshots or backups remain. All docs were then re-read and brought up to date; the README rebuild steps were corrected (they skipped Transaction Search, `aurora_setup.py` and ingestion).
@@ -62,19 +69,19 @@ Verified: the fraud agent's spans join the orchestrator's trace across A2A (25 o
 | 2 | 8 of 13 online-evaluation sessions errored | `No spans with supported scope names` (5) and `AgentSpanMappingException` (3); tool selection never scored; cause unknown | ADR 0006, `evaluation.md` 2.4 |
 | 3 | Online judges cannot see tool results | Spans carry ids and counts only by design, so built-in faithfulness/goal judges read cited clauses as fabricated (hypothesis, not proven). Decide: tool names and result hashes on spans, a custom citation allow-list evaluator, or treat online scores as a smoke signal | `evaluation.md` 2.4 |
 | 4 | Online evaluation is OFF (ran again in session 10, 5 of 24 sessions scored) | Re-enable with `cdk deploy ClaimCouncil-Evaluations -c evals=on` when there is traffic worth scoring (billed per run) | this file |
-| 5 | Fraud-output `MISCONDUCT` false positives | About half of benign claims escalate (never pay); `auth:double_payment` had to be approved by a senior to test. Needs its own guardrail change | ADR 0005 |
-| 6 | Mislabelled cause of loss | A flood filed as `water_sudden` is decided by the Coverage model alone; human review and the $5,000 threshold are the backstop. Option: narrative-vs-form cross-check at intake | ADR 0005 "Known limits" |
+| 5 | Guardrail false positives | Much lower in the 2026-12-23 scorecard (8.8% needless reviews) than earlier runs (about half of benign claims); one run each, cause of the change unknown | ADR 0005 |
+| 6 | ~~Mislabelled cause of loss~~ addressed (ADR 0011, measured live) | Remaining: a self-contradicting story (H-14) passed; 24 hard-case labels unreviewed | `evals/BAKEOFF_HARD.md` |
 | 7 | Flag-driven and `unclear` escalations keep the computed payout | Owner chose not to zero them. Policy sublimits now apply on the `unclear` path (ADR 0008); a model-reported cap still does not. Option: recompute on approval | ADR 0005 "Known limits" |
 | 8 | Hung runtime call (1433 s, once) | A wall-clock cap now exists but a real hang was never reproduced; watch for it | ADR 0005 |
 | 9 | Live Coverage model said "covered" on golden flood claim C-2010 | Accuracy 1.000 rests on the deterministic exclusion; the eval's keyword search is weaker than production retrieval | `evaluation.md` 1.6 |
 | 10 | Rerank vs hybrid retrieval | Hybrid+rerank did not beat plain hybrid overall (recall@5 0.967 vs 1.000); one miss (Q27) | `evaluation.md` 1.6 |
-| 11 | ~~Streamlit UI not run live~~ clicked through live (session 13) | Open from that pass: **Approve** is offered on a $0 claim and the message says it can be retried; the rules override a model's ESCALATE (by design) | `ui/app.py`, `rules.py` |
+| 11 | ~~Approve offered on a $0 claim~~ fixed (session 16) | The rules still override a model's ESCALATE (by design) | `ui/app.py`, `rules.py` |
 | 11a | ~~Review card returned to the claimant~~ fixed, deployed and verified live (session 10) | `redact_for` strips the review card, fraud numbers in the audit and fraud reason codes for non-staff; staff get the full view through the read-only `status` action. Live check: the claimant's trace had a blank fraud row, the adjuster's showed the score and signal count | ADR 0007 |
 | 11c | Online evaluation vs UI sessions | Each CLI/UI call uses its own runtime session, so one claim makes several, mostly span-less, sessions that error in online evaluation | `evaluation.md` 2.4b |
 | 11b | `make verify-teardown` not yet seen CLEAN | Reports a deleted user pool (tag lag), the KMS key pending deletion and the bootstrap stack | `scripts/verify_teardown.py` |
 | 12 | CDK helper Lambdas leave log groups after `make destroy` | 9 of the 10 left in session 15; deleted by hand | `infra/stacks/` |
 | 13 | Evaluation limits | 40 synthetic golden claims, one judge, n=1 live runs, no human-labelled judge check | `evaluation.md` 1.7 |
-| 14 | Clean-account deploy untested | Transaction Search, `aurora_setup.py` and ingestion are manual steps outside `make deploy` | README "Try it" |
+| 14 | Clean-account deploy untested | The README order worked on 2026-12-23 on a bootstrapped account; a fresh account is still untried | README "Try it" |
 | 15 | `claims-docs` local MCP server (FR-9) not built | Listed in the spec only | spec 4.3 |
 | 16 | Governance gaps | No AI notice or appeal in letters, no retention schedule | `docs/governance/naic-mapping.md` |
 | 17 | Cost report not written | Spec acceptance criterion 8 | README |

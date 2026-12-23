@@ -195,7 +195,13 @@ def perfect_inputs(claim: Claim):
     pct = 0.0
     if claim.property_type == "contents" and "HO-RC-01" not in policy.endorsements:
         pct = min(0.05 * claim.item_age_years, 0.5)
-    coverage = CoverageFinding(verdict=verdict, citations=cites, limit_cap=cap, rationale="r")
+    coverage = CoverageFinding(
+        verdict=verdict,
+        citations=cites,
+        limit_cap=cap,
+        rationale=f"Scripted stand-in for the model: the cause on the form ({claim.loss_type}) is "
+        f"{verdict} under the cited wording.",
+    )
     score, signals = fraud_assessment(policy, claim, VENDORS)
     fraud = FraudAssessment(score=score, signals=signals)
     valuation = rules.compute_valuation(
@@ -284,7 +290,8 @@ class Agents:
     def _letter(_system: str, user: str) -> Letter:
         paid = re.search(r"Amount paid: (\d+)", user)
         amount = f" ${paid.group(1)} has been paid." if paid else ""
-        return Letter(subject="Your claim", body=f"Dear policyholder,{amount} Sincerely, Claims.")
+        body = f"Dear policyholder,{amount} (A scripted stand-in for the model's letter.)"
+        return Letter(subject="Your claim", body=f"{body} Sincerely, Claims.")
 
     def llm(self, role: str) -> FakeLLM:
         return self.llms[role]

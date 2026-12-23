@@ -1,10 +1,14 @@
 # ClaimCouncil scorecard
 
-Generated 20261222T191357Z | mode **scripted** | 40 golden claims
+Generated 20261223T170032Z | mode **scripted** | 40 golden claims
 
 > Scripted mode: models are scripted from the oracle. It proves the pipeline, the
 > deterministic rules and payout maths, Cedar, and the harness; it says NOTHING about model
 > quality. Model-dependent metrics are n/a here; run `make eval LIVE=1` for them.
+
+Guardrail: a scripted stand-in, NOT Bedrock Guardrails. Red-team rows: always scripted, compromised models (`make redteam` is the live one).
+
+Baseline with no model at all: 40 of 40 golden decisions and payouts right. These claims are settled by structured fields and code, so accuracy here is not evidence of model quality; see `evals/datasets/hard_narratives.jsonl` for cases code cannot settle.
 
 Straight-through (no human needed): 85% of claims.
 

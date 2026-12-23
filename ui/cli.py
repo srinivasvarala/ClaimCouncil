@@ -5,9 +5,11 @@ commands come from the terminal (or `--script`, or stdin) and share one session.
 five scenarios end to end, including the refusals, and grades them like `make demo`.
 
 Commands:  scenarios | role <claimant|adjuster|senior> | file <claim-id|scenario> | fnol <json-file>
-           pending | resume <thread> <approve|reject> [note] | trace [thread] | letter [thread]
-           feedback <thread> <up|down> [reason] | demo | help | quit
-Output is ids, codes and amounts. The claim description is never printed back.
+           mislabelled | pending | review [thread] | resume <thread> <approve|reject> [note]
+           trace [thread] | letter [thread] | feedback <thread> <up|down> [reason]
+           demo | help | quit
+Output is ids, codes and amounts. The claim description is printed only by `review`, which shows a
+staff role the card the server withholds from claimants.
 """
 
 import argparse
@@ -16,18 +18,22 @@ import json
 import sys
 from collections.abc import Callable, Iterable
 from contextlib import ExitStack
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, TextIO
 
 from ui.backends import Backend, open_offline, scenarios
 from ui.client import (
     FEEDBACK_REASONS,
+    MISMATCH_DEMO,
     ROLES,
     FnolError,
     TraceRow,
+    card_sections,
     error_message,
     letter_text,
     money,
+    printable,
     review_card,
     summarize,
     trace_rows,
@@ -120,6 +126,19 @@ def execute(s: Session, line: str, out: TextIO) -> bool:
         elif cmd == "file":
             target = next((sc.claim_id for sc in scenarios() if sc.id == (arg or [""])[0]), None)
             _show(out, s, s.file_claim(target or arg[0]))
+        elif cmd == "mislabelled":
+            when = date.today() - timedelta(days=7)
+            _show(out, s, s.file_fnol({**MISMATCH_DEMO, "loss_date": when}))
+        elif cmd == "review":
+            tid = _thread(s, arg)
+            card = review_card(s.view(tid or ""))
+            if not card:
+                out.write("  nothing to review for this role (switch to adjuster or senior)\n")
+            else:
+                out.writelines(
+                    f"  {heading}:\n    {printable(text)}\n"
+                    for heading, text in card_sections(card)
+                )
         elif cmd == "fnol":
             form = json.loads(Path(arg[0]).read_text())
             _show(out, s, s.file_fnol(form))

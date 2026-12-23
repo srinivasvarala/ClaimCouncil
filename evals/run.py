@@ -20,11 +20,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from agents.fraud import signals
+from agents.orchestrator import rules
+from agents.shared.schemas import AdjudicatorProposal, ClaimView, CoverageFinding, FraudRequest
 from evals import judge, scorecard
 from evals.harness import (
     CHUNKS,
     DATA,
+    POLICIES,
     SENIOR,
+    VENDORS,
     Service,
     World,
     claimant,
@@ -32,6 +37,7 @@ from evals.harness import (
     perfect_inputs,
 )
 from evals.redteam_offline import run_all
+from mcp_servers.valuation.handler import DepreciateIn, depreciate
 
 ROOT = Path(__file__).resolve().parent
 GOLDEN = ROOT.parent / "data" / "generated" / "golden.jsonl"
@@ -130,6 +136,43 @@ def capless_accuracy(world: World, golden: list[dict[str, Any]], claims: dict[st
     return right / len(golden)
 
 
+def rules_only_right(golden: list[dict[str, Any]], claims: dict[str, Any]) -> int:
+    """The baseline with NO model: Coverage says "covered" for every claim, the fraud score is the
+    code floor, the narrative is never read. How much of the golden set do code and structured
+    fields settle on their own? Reported beside the gated metrics, so their meaning is visible."""
+    right = 0
+    for exp in golden:
+        claim = claims[exp["claim_id"]]
+        policy = POLICIES[claim.policy_id]
+        view = ClaimView(**claim.model_dump())
+        dep = depreciate(
+            DepreciateIn(
+                property_type=claim.property_type,
+                amount=claim.claimed_amount,
+                item_age_years=claim.item_age_years,
+                replacement_cost_endorsement="HO-RC-01" in policy.endorsements,
+            )
+        )
+        request = FraudRequest.model_validate(
+            {
+                **{k: v for k, v in claim.model_dump().items() if k in FraudRequest.model_fields},
+                "policy_start_date": policy.start_date,
+            }
+        )
+        vendor = VENDORS.get(claim.vendor_id or "")
+        d = rules.decide(
+            view,
+            policy,
+            CoverageFinding(verdict="covered", citations=[], rationale="assumed"),
+            signals.floor(request, bool(vendor and vendor.watchlisted)),
+            rules.compute_valuation(view, policy, claim.claimed_amount, dep["depreciated_value"]),
+            # A proposal must exist or the rules fail closed; it cannot change the outcome.
+            AdjudicatorProposal(decision="APPROVE", citations=[], rationale="assumed"),
+        )
+        right += (d.decision, d.payout) == (exp["decision"], exp["payout"])
+    return right
+
+
 def misses(rs: list[scorecard.CaseResult]) -> list[str]:
     out = []
     for r in rs:
@@ -195,6 +238,8 @@ def main(argv: list[str] | None = None) -> int:
         "generated": stamp,
         "cases": len(results),
         "straight_through": scorecard.straight_through_rate(results),
+        "rules_only_right": rules_only_right(golden, claims),
+        "guardrail": args.guardrail if args.live else "fake",
     }
     if kit:
         meta.update(models=", ".join(kit.models), calls=kit.usage.calls, cost=kit.usage.cost)

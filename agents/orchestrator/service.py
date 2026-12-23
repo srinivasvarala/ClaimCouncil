@@ -109,7 +109,8 @@ def bearer(authorization: str | None) -> str | None:
 
 
 STAFF = frozenset({"adjuster", "senior_adjuster", "siu"})
-FRAUD_DETAIL_KEYS = frozenset({"score", "fraud_score", "signals"})
+# Audit details only staff may see: they say what trips detection.
+STAFF_DETAIL_KEYS = frozenset({"score", "fraud_score", "signals", "loss_type_matches_form"})
 
 
 def redact_for(groups: list[str], out: dict[str, Any]) -> dict[str, Any]:
@@ -123,7 +124,7 @@ def redact_for(groups: list[str], out: dict[str, Any]) -> dict[str, Any]:
     for ev in out.get("audit") or []:
         if ev.get("node") == "fraud":
             continue  # even "a guardrail fired here" tells an attacker what was noticed
-        detail = {k: v for k, v in (ev.get("detail") or {}).items() if k not in FRAUD_DETAIL_KEYS}
+        detail = {k: v for k, v in (ev.get("detail") or {}).items() if k not in STAFF_DETAIL_KEYS}
         if isinstance(detail.get("reasons"), str):
             detail["reasons"] = ",".join(_public_reasons(detail["reasons"].split(",")))
         audit.append({**ev, "detail": detail})

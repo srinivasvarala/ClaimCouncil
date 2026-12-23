@@ -203,6 +203,25 @@ def render(
             ),
             "",
         ]
+    if "guardrail" in meta:
+        stand_in = meta["guardrail"] == "fake"
+        lines += [
+            (
+                f"Guardrail: {'a scripted stand-in, NOT Bedrock Guardrails' if stand_in else 'Bedrock Guardrails'}. "
+                "Red-team rows: always scripted, compromised models (`make redteam` is the live one)."
+            ),
+            "",
+        ]
+    if "rules_only_right" in meta:
+        lines += [
+            (
+                f"Baseline with no model at all: {meta['rules_only_right']} of {meta['cases']} "
+                "golden decisions and payouts right. These claims are settled by structured fields "
+                "and code, so accuracy here is not evidence of model quality; see "
+                "`evals/datasets/hard_narratives.jsonl` for cases code cannot settle."
+            ),
+            "",
+        ]
     if "straight_through" in meta:
         lines += [
             f"Straight-through (no human needed): {meta['straight_through']:.0%} of claims.",

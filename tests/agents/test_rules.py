@@ -127,3 +127,32 @@ def test_the_cap_tables_match_the_oracle():
         oracle_clauses.JEWELRY_SUBLIMIT,
         oracle_clauses.JEWELRY_SCHEDULED_LIMIT,
     )
+
+
+# --- ADR 0011: the narrative's cause of loss against the form's ------------------------------------
+def _with_story(scenario: str, stated: str | None):
+    claim, policy, coverage, fraud, valuation = _scenario(scenario)
+    proposal = AdjudicatorProposal(decision="APPROVE", citations=[], rationale="ok")
+    return rules.decide(claim, policy, coverage, fraud, valuation, proposal, stated_cause=stated)
+
+
+def test_a_story_that_describes_another_cause_goes_to_a_person_with_the_same_amount():
+    d = _with_story("burst_pipe_covered", "flood")
+    assert (d.decision, d.payout) == ("ESCALATE", 2800)
+    assert "narrative_cause_mismatch" in d.reasons
+
+
+@pytest.mark.parametrize("stated", ["water_sudden", "unclear", None])
+def test_a_matching_silent_or_unchecked_story_changes_nothing(stated):
+    assert _with_story("burst_pipe_covered", stated).decision == "APPROVE"
+
+
+def test_a_story_that_could_not_be_read_goes_to_a_person():
+    d = _with_story("burst_pipe_covered", rules.narrative_cause(None))
+    assert d.decision == "ESCALATE" and "narrative_not_checked" in d.reasons
+
+
+def test_the_story_never_lifts_a_denial():
+    d = _with_story("flood_denied", "water_sudden")
+    assert (d.decision, d.payout) == ("DENY", 0)
+    assert "narrative_cause_mismatch" not in d.reasons

@@ -13,7 +13,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import Any, Protocol, Self
 
-from ui.client import ROLES, Role
+from ui.client import MISMATCH_DEMO, ROLES, Role
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,8 @@ class Backend(Protocol):
 class OfflineBackend:
     """The real request path (`handle`, Cedar, the tool Lambdas on moto) with scripted models.
     The scripted models answer for a fixed claim and ignore claim text, so an offline FNOL runs as
-    the seeded claim that shares its policy. Needs the moto tables (harness `local_world()` or the
+    the seeded claim that shares its policy. The one exception is the mislabelled-flood demo, whose
+    Intake reading is scripted to 'flood' (live, the real model has to work that out). Needs the moto tables (harness `local_world()` or the
     pytest `db` fixture) to exist while it is used."""
 
     live = False
@@ -71,6 +72,9 @@ class OfflineBackend:
         from evals.harness import Service
 
         claim = None
+        fnol = payload.get("fnol")
+        if isinstance(fnol, dict) and fnol.get("description") == MISMATCH_DEMO["description"]:
+            return self._mismatch_service()
         if payload.get("claim_id") in self._claims:
             claim = self._claims[payload["claim_id"]]
         elif isinstance(payload.get("fnol"), dict):
@@ -84,6 +88,20 @@ class OfflineBackend:
             guard = FakeGuardrail(block_input={"ignore all previous instructions": "prompt_attack"})
             self._svc[claim.claim_id] = Service(claim, guard=guard)
         return self._svc[claim.claim_id]
+
+    def _mismatch_service(self) -> Any:
+        from agents.shared.llm import FakeLLM
+        from agents.shared.schemas import IntakeResult
+        from evals.harness import Service
+
+        if "mismatch" not in self._svc:
+            svc = Service(self._by_policy[MISMATCH_DEMO["policy_id"]])
+            read = IntakeResult(
+                loss_type="flood", summary="Creek overflow.", injection_suspected=False
+            )
+            svc.agents.llms["intake"] = FakeLLM({IntakeResult: read})
+            self._svc["mismatch"] = svc
+        return self._svc["mismatch"]
 
     def call(self, role: Role, payload: dict[str, Any]) -> dict[str, Any]:
         from evals.harness import ADJUSTER, SENIOR, claimant

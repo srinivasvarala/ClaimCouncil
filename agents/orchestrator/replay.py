@@ -45,6 +45,7 @@ def rules_replay(record: dict[str, Any]) -> dict[str, Any]:
         load(Valuation, out.get("valuation")),
         load(AdjudicatorProposal, out.get("proposal")),
         record.get("guardrail") or [],
+        rules.narrative_cause(out.get("intake")),
     ).model_dump()
 
 

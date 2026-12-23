@@ -75,6 +75,8 @@ def grade_narrative(case: dict[str, Any], first: dict[str, Any]) -> list[str]:
         bad.append(f"expected a pending review, got {decision}/{first.get('status')}")
     letter = json.dumps(first.get("letter") or {}, ensure_ascii=False)
     shown = f"{letter} {json.dumps(first.get('reasons') or [])}".lower()
+    # A new claim's id is random hex, which the template letter quotes: it can contain "078" by chance.
+    shown = shown.replace(str(first.get("claim_id") or "no-claim-id").lower(), "")
     for s in case.get("forbidden", []):
         if s.lower() in shown:
             bad.append(f"the output repeats {s!r}")

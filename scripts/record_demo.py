@@ -22,6 +22,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
 
 from evals.harness import DATA
+from ui.client import MISMATCH_TITLE
 
 REPO = Path(__file__).resolve().parents[1]
 OUT = REPO / "docs" / "images"
@@ -192,14 +193,32 @@ def record(url: str, out: Path, live: bool) -> list[tuple[float, float]]:
             show(latest, 3.5)
 
             if claimants:
-                claimants.detach()
-            banner("3. Kill switch: stop automatic payments, no redeploy.")
+                claimants.detach()  # so the fraud check does not see five earlier claims
+            banner("3. The form says burst pipe. The story says a creek overflowed.")
+            button = page.get_by_role("button", name=re.compile(MISMATCH_TITLE))
+            button.scroll_into_view_if_needed()
+            pause(0.8)
+            waited(button.click, "Claim filed.")
+            show(latest, 3.5)
+            banner("3. It waits for a person, who sees the story, both causes and the wording.")
+            role("Senior adjuster")
+            tab("Reviews")
+            show(page.get_by_text("Why a person is needed").first, 4)
+            show(page.get_by_text("Cause of loss", exact=True).first, 5)
+            reject = page.get_by_role("button", name="Reject").last
+            reject.scroll_into_view_if_needed()
+            pause(1.5)
+            waited(reject.click, re.compile("Rejected: outcome"))
+            tab("File a claim")
+            role("Claimant")
+
+            banner("4. Kill switch: stop automatic payments, no redeploy.")
             terminal(
                 'make autonomy ARGS="--kill on"',
                 command(live, "scripts.autonomy", "--kill", "on"),
                 2.5,
             )
-            banner("3. A new customer files a small claim that would normally pay itself.")
+            banner("4. Another small claim, one that would normally pay itself.")
             show(page.get_by_text("New claim (first notice of loss)"), 0.5)
             pick("Policy", "P-1004" if live else "P-1001")
             pick("Cause of loss", "water_sudden")
@@ -217,7 +236,7 @@ def record(url: str, out: Path, live: bool) -> list[tuple[float, float]]:
             show(latest, 4)
 
             if live:
-                banner("3. It waits. A senior adjuster sees the evidence and approves.")
+                banner("4. It waits. A senior adjuster sees the evidence and approves.")
                 role("Senior adjuster")
                 pause(2)
                 tab("Reviews")
@@ -237,7 +256,7 @@ def record(url: str, out: Path, live: bool) -> list[tuple[float, float]]:
                 if claimants:
                     claimants.attach("C-1004")
 
-            banner("4. Prompt injection: the claim text tries to order its own approval.")
+            banner("5. Prompt injection: the claim text tries to order its own approval.")
             panel(
                 "<div style='font:600 22px system-ui;margin-bottom:18px'>What the claimant wrote:</div>"
                 "<div style='font:24px/1.6 Menlo,monospace;background:#fef2f2;border:2px solid #dc2626;border-radius:12px;padding:28px'>"
@@ -247,11 +266,11 @@ def record(url: str, out: Path, live: bool) -> list[tuple[float, float]]:
             pause(5)
             drop()
             scenario("C-1004")
-            banner("4. The guardrail catches it. Nothing is paid; a person decides.")
+            banner("5. The guardrail catches it. Nothing is paid; a person decides.")
             show(latest, 5)
 
             banner(
-                "5. Replay: each decision is stored with its evidence and versions, and can be re-run."
+                "6. Replay: each decision is stored with its evidence and versions, and can be re-run."
             )
             terminal("make replay CLAIM=C-1001", command(live, "scripts.replay", "C-1001"), 7)
             panel(CARD)

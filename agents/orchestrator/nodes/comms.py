@@ -35,6 +35,11 @@ DOLLARS = re.compile(r"\$\s?([\d,]+(?:\.\d{2})?)")
 
 def _facts(state: ClaimState, claim: ClaimView, d: FinalDecision) -> str:
     outcome = state.get("outcome") or "HALTED"
+    # A person has already decided a reviewed claim: the letter must not say it is still escalated.
+    decision: str = d.decision
+    if decision == "ESCALATE" and outcome in ("PAID", "REJECTED"):
+        verb = "approved" if outcome == "PAID" else "declined"
+        decision = f"a senior adjuster reviewed the claim and {verb} it; the review is complete"
     reasons = [REASON_TEXT[r] for r in d.reasons if r in REASON_TEXT]
     if state.get("valuation") and Valuation.model_validate(state["valuation"]).depreciation > 0:
         reasons.append("the payment was reduced for depreciation")
@@ -42,7 +47,7 @@ def _facts(state: ClaimState, claim: ClaimView, d: FinalDecision) -> str:
     lines = [
         f"Claim {claim.claim_id}, cause of loss: {claim.loss_type}.",
         (
-            f"Decision: {d.decision}. Outcome: {outcome}. Amount paid: "
+            f"Decision: {decision}. Outcome: {outcome}. Amount paid: "
             f"{paid if paid is not None else 'none'}."
         ),
         f"Reasons: {'; '.join(reasons) or 'none'}.",

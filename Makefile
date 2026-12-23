@@ -3,7 +3,7 @@ export AWS_PROFILE := $(PROFILE)
 export AWS_REGION ?= us-east-1
 export JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION := 1
 
-.PHONY: replay autonomy bakeoff corpus data help login whoami lint test synth bootstrap deploy seed smoke demo redteam eval ui ui-offline cli destroy verify-teardown
+.PHONY: record-demo replay autonomy bakeoff corpus data help login whoami lint test synth bootstrap deploy seed smoke demo redteam eval ui ui-offline cli destroy verify-teardown
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1 | tr '\n' ' '; echo
@@ -49,6 +49,8 @@ autonomy:  ## show or set autonomy levels and the kill switch: ARGS="--kill on" 
 	uv run python -m scripts.autonomy $(ARGS)
 ui:  ## Streamlit UI on localhost:8501 against the DEPLOYED stack (live: real models, cents per claim; asks before it starts)
 	uv run python -m streamlit run ui/app.py --server.address localhost --server.port 8501
+record-demo:  ## record docs/images/demo.{mp4,gif} (offline rehearsal; LIVE=1 records the deployed stack, cents)
+	uv run --with playwright --with imageio-ffmpeg python -m scripts.record_demo $(if $(LIVE),--live,)
 ui-offline:  ## same UI with scripted models on moto: free, no AWS
 	CLAIMCOUNCIL_UI_OFFLINE=1 uv run python -m streamlit run ui/app.py --server.address localhost --server.port 8501
 cli:  ## command line client; ARGS="--offline demo" (free) or ARGS="demo" (live, asks first)

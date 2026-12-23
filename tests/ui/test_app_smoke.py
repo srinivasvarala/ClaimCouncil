@@ -38,7 +38,7 @@ def test_a_claimant_is_refused_in_the_reviews_tab_and_a_senior_adjuster_succeeds
     at = app.run()
     next(b for b in at.button if "Suspicious theft" in b.label).click()
     at.run()
-    assert any("pending review" in str(m.value) for m in at.metric)
+    assert any("in review" in str(m.value) for m in at.metric)
 
     next(b for b in at.button if b.label == "Approve").click()  # still acting as the claimant
     at.run()

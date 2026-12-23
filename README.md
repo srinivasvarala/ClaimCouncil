@@ -106,9 +106,10 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 ## Known limits
 - The live scorecard above predates the claim-integrity changes ([ADR 0008](docs/adr/0008-claim-integrity.md)). The demo, red team and authorization checks were re-run on them.
 - Duplicate detection matches policy, peril and a 7-day window: changing the peril gets past it (the 30-day cap still applies), and two identical claims paid at the same instant could both pass.
-- The bake-off, the counterfactual check and replay with models have not been run live.
-- The Streamlit app has been run offline only; the CLI and feedback spans are verified live.
-- `make destroy` and `make verify-teardown` have not yet seen a full teardown, so a clean-account result is unproven.
+- The bake-off and the counterfactual check have not been run with live models. Replay with models was run live once, on one claim.
+- The Streamlit app has been clicked through live once; it still offers **Approve** on a $0 claim, which is refused.
+- The architecture diagrams do not yet show the decision record, autonomy levels or kill switch.
+- The one full `make destroy` removed all seven stacks but left 10 small log groups, so teardown is not yet clean; `make verify-teardown` also reports a few items that are already gone.
 - Online evaluation cleanly scored only 5 sessions in each of two runs (of 13 and 24); the built-in judges cannot see tool results (traces carry ids only, by design), so treat those scores as a smoke signal.
 - About half of benign claims escalate because the output guardrail's misconduct filter flags fraud discussion. They never pay, but it is noisy.
 - 40 synthetic claims and one judge: the evaluation shows the mechanisms work, not that it would handle real claims.

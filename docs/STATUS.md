@@ -2,21 +2,26 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Last updated: 2026-12-21 (session 11; before it: end of session 10, plus a README rewrite after it for reviewers: governance and AWS-architecture lead, the architecture and governance diagrams in `docs/images/`, an AWS-services table, known limits; the README cost line is still only "cents" until the cost report is written; session 10: Phase 7 UI built, deployed, CLI verified live, pushed; session 9 before it: Phase 5 red-team fix deployed and verified live: demo 5/5, red team 23/23 with no money moved after the review fixes; Phase 6 as in session 8)
+Last updated: 2026-12-22 (session 15: the AWS stacks are destroyed). Sessions are listed newest first.
+
+## Session 15 (first teardown, 2026-12-22 local)
+`make destroy` removed all 7 stacks with no errors. `make verify-teardown` is **not clean**: 10 empty-or-tiny log groups remain (9 from CDK custom-resource Lambdas, 8 of them with no retention; 1 from an old AgentCore fraud runtime). Also reported but not real leftovers: the user pool (already gone, tag index lag), the KMS key (pending deletion, 2026-12-29), a database snapshot (already gone) and the CDK bootstrap stack. No DB snapshots or backups remain.
+**Next:** delete the 10 log groups (owner approval); give the CDK custom-resource Lambdas 3-day log groups that are removed with the stack; make `verify_teardown` confirm tagged resources still exist and treat `CDKToolkit` as kept.
+**Live resources:** none from the project stacks. Kept: CDK bootstrap, the log groups above, the Cohere Rerank agreement (usage-based). To run again: `make deploy`, `make seed APPLY=1`, `scripts/ingest.py`.
 
 ## Session 14 (pre-teardown checks)
 Replay with real models on C-1001: no difference. Every multi-step dashboard widget had been broken by a doubled `|` in its query; fixed, tested and deployed. Screenshots of the dashboard and one trace are in `docs/images/` (test traffic only). One trace showed 4 errors; two found, both Aurora resuming from auto-pause.
-**Next:** `make destroy && make verify-teardown`.
+Teardown was next (done, session 15).
 
-## Session 13 (demo video): branch `demo-video`
+## Session 13 (demo video), merged in pull request #3
 Recorded `docs/images/demo.{mp4,gif}` on the live stack with `scripts/record_demo.py` (`make record-demo`, `LIVE=1` for the deployed stack). Fixed on the way: a letter after review said the claim was still escalated; "pending review" was cut off in the UI; reason codes now have plain words; `make replay` lists what the record holds. `ClaimCouncil-Agents` redeployed with the letter fix. 577 tests pass.
 **Open:** the UI offers Approve on a $0 claim and says it can be retried; a model's ESCALATE is overridden by the rules (by design, but it shows in the demo); the demo's injection claim is also excluded by the policy. The tidied recorder was only rehearsed offline.
 **Live resources:** all 7 stacks still up; `make destroy && make verify-teardown` when finished.
 
-## Session 12 (ADR 0009, ADR 0010, governance pack): branch `governance-features` (PR #2), deployed and tested live 2026-12-22, not merged
+## Session 12 (ADR 0009, ADR 0010, governance pack): merged in pull request #2, deployed and tested live 2026-12-22
 Roadmap items 1, 2, 3 and 6: decision record and replay; autonomy levels and kill switch; escalation metrics, bake-off harness and counterfactual check; threat model, system card, NAIC mapping. `make test` 574 passed, mypy and `make synth` clean, scripted `make eval` passes, offline UI demo passes.
 **Live:** `ClaimCouncil-Data`, `Gateway`, `Agents` deployed from the branch. `make smoke` 34/34, `make demo` 5/5, `make redteam` 25/25. AgentCore Policy accepted full-size `record_json` (largest about 12.6k characters). The five demo records replay with no difference under the deployed rules. Kill switch checked by hand: a $2,800 claim waited for review and paid after senior approval; switch is off again.
-**Not run:** `make eval LIVE=1` (published live scorecard predates ADR 0008), `make bakeoff`, `evals.fairness --live`, `make replay ARGS=--models`.
+**Not run:** `make eval LIVE=1` (published live scorecard predates ADR 0008), `make bakeoff`, `evals.fairness --live` (`make replay ARGS=--models` was run in session 14).
 **Live resources:** all 7 stacks are still up; `make destroy && make verify-teardown` when finished.
 
 ## Session 11 (claim integrity, ADR 0008): built, DEPLOYED and tested live (2026-12-22)
@@ -42,7 +47,7 @@ Local gate (session 10: `make test` 535 passed, mypy clean on `agents mcp_server
 
 Verified: the fraud agent's spans join the orchestrator's trace across A2A (25 of 27 fraud traces shared; ADR 0006). The spec header now reflects Phases 0-6.
 
-**Next:** (0) enable GitHub secret scanning and push protection in the repo settings (owner); (1) a manual live pass through the Streamlit app (`make ui`), ideally recording the README demo GIF; (1b) write the README cost report; (2) decide whether to give the online judges evidence (tool names / result hashes on spans) and how to stop UI sessions diluting online scores; (3) run `make destroy`, then `make verify-teardown`, and fix whatever it reports (expect hand-deleting the AgentCore runtime log groups). The hung call has not recurred since the wall-clock cap (watch for it). Open and separate: Fraud-output MISCONDUCT false positives still flag about half the benign claims (they escalate, never pay). **Run `make destroy` when the work block ends**: it turns Transaction Search off first (about 5 minutes), then destroys every stack; never yet exercised. The live stack is UP now (see Live AWS resources).
+**Next:** (1) clean up after the teardown (session 15); (2) enable GitHub secret scanning and push protection (owner); (3) `make eval LIVE=1` and `make bakeoff` (no deployed stack needed); (4) README cost report; (5) redraw the architecture diagrams; (6) AI notice and appeal wording in letters, record retention schedule.
 
 ## Open items (consolidated, end of session 9)
 | # | Item | Why it is open | Where |
@@ -57,11 +62,11 @@ Verified: the fraud agent's spans join the orchestrator's trace across A2A (25 o
 | 8 | Hung runtime call (1433 s, once) | A wall-clock cap now exists but a real hang was never reproduced; watch for it | ADR 0005 |
 | 9 | Live Coverage model said "covered" on golden flood claim C-2010 | Accuracy 1.000 rests on the deterministic exclusion; the eval's keyword search is weaker than production retrieval | `evaluation.md` 1.6 |
 | 10 | Rerank vs hybrid retrieval | Hybrid+rerank did not beat plain hybrid overall (recall@5 0.967 vs 1.000); one miss (Q27) | `evaluation.md` 1.6 |
-| 11 | Streamlit UI not run live | CLI live run and `feedback` spans verified; only the Streamlit rendering is offline-tested | ADR 0007 |
+| 11 | ~~Streamlit UI not run live~~ clicked through live (session 13) | Open from that pass: **Approve** is offered on a $0 claim and the message says it can be retried; the rules override a model's ESCALATE (by design) | `ui/app.py`, `rules.py` |
 | 11a | ~~Review card returned to the claimant~~ fixed, deployed and verified live (session 10) | `redact_for` strips the review card, fraud numbers in the audit and fraud reason codes for non-staff; staff get the full view through the read-only `status` action. Live check: the claimant's trace had a blank fraud row, the adjuster's showed the score and signal count | ADR 0007 |
 | 11c | Online evaluation vs UI sessions | Each CLI/UI call uses its own runtime session, so one claim makes several, mostly span-less, sessions that error in online evaluation | `evaluation.md` 2.4b |
-| 11b | `make verify-teardown` built, never seen clean | Run read-only on the live stack it finds everything (all 20 probes ran, none unverified). It cannot show CLEAN until `make destroy` has run; it keeps the CDK bootstrap stack on purpose. IAM roles and AgentCore runtime log groups are probed by name because the tagging API misses them or they outlive the runtime (a stray fraud runtime log group from an older runtime was already found) | `scripts/verify_teardown.py` |
-| 12 | `make destroy` never run | Turns Transaction Search off first (about 5 min). The live stack is UP now: run it when the work block ends | this file |
+| 11b | `make verify-teardown` not yet seen CLEAN | Reports stale tag entries and the bootstrap stack as leftovers; 10 log groups are real | `scripts/verify_teardown.py` |
+| 12 | ~~`make destroy` never run~~ run once (session 15): all stacks removed; 10 log groups left behind | See session 15 | this file |
 | 13 | Evaluation limits | 40 synthetic golden claims, one judge, n=1 live runs, no human-labelled judge check | `evaluation.md` 1.7 |
 
 ## Phase 6 work log (2026-12-20, session 8)
@@ -167,13 +172,15 @@ Other pending items: **`make destroy` has never been run, test it in a throwaway
 - Node v25.8 is not a jsii-supported version (warning silenced in Makefile/cdk.json). Switch to Node 24 LTS if odd CDK errors appear.
 
 ## Live AWS resources
+**None since session 15** (2026-12-22): the project stacks are destroyed. The entries below are history.
+**Sessions 11-14 (2026-12-22):** `Data` gained two tables (decision records, controls; 7 in all); `Gateway` and `Agents` redeployed, last for the dashboard fix. All 7 stacks UP.
 **Session 10 (2026-12-21):** `ClaimCouncil-Agents` redeployed (`--exclusively`); `ClaimCouncil-Evaluations` toggled on for one run and OFF again. All 7 stacks still UP; `make destroy` has not been run.
 **Session 9 (2026-12-21):** only `ClaimCouncil-Agents` was redeployed (`--exclusively`, so the Security budget was untouched) with the deterministic-exclusion code; no new resource types. Live scripts run: `redteam` (variance and full), `demo`; their temporary users and claims were deleted. The whole stack is still UP: run `make destroy`.
 **Session 8 deployed Phase 6** (see the Phase 6 work log). New live resources: Transaction Search ON (account level), `ClaimCouncil-Observability` (aws/spans retention, Gateway telemetry), `ClaimCouncil-Evaluations` (evaluator, online config DISABLED, role, results log group), plus the `ClaimCouncil` dashboard, Memory telemetry and ADOT-instrumented runtimes in `ClaimCouncil-Agents`. Session 7's guardrail is also live (no deploy, no seed, no paid model call, no live script run). The list below is current; the guardrail and AR policy from session 7 are part of `ClaimCouncil-Agents`. Phase 6 adds two stacks and Memory/Gateway telemetry once deployed: `ClaimCouncil-Observability` and `ClaimCouncil-Evaluations`; enabling Transaction Search is an account-level change that `make destroy` reverts.
 - `ClaimCouncil-Agents` stack (us-east-1, deployed 2026-12-20): AgentCore Runtimes `claimcouncil_orchestrator` (HTTP) and `claimcouncil_fraud` (A2A), AgentCore Memory `claimcouncil_memory`, 2 IAM roles, 2 log-retention custom resources (3-day logs), 2 ARM64 images in the CDK bootstrap ECR repo. ARNs and ids are in the stack outputs. No hourly charges. The Security stack creates 3 AgentCore Identity credential providers (`*-m2m`) through a custom-resource Lambda that reads the secrets from Cognito itself, so they never appear in CloudFormation properties or events (secrets exposed before 2026-12-20's fix stay in old events until `make destroy`). The Gateway stack now has 8 policies including P8 and the `record_approval` tool. Local images `claimcouncil-*:local` exist on the dev machine only.
 - `ClaimCouncil-Gateway` stack (us-east-1, deployed 2026-12-20): AgentCore Gateway `claimcouncil-gateway` (id and URL in the stack outputs), policy engine `claimcouncil_engine` with 6 policies, 4 targets, 5 Lambdas (arm64, 3-day logs), 1 Lambda layer, 1 IAM-auth function URL. No hourly charges (per-request only). The Data/Security stacks were also updated (new exports only; Budget unchanged, email taken from the deployed stack, not stored).
 - `ClaimCouncil-KnowledgeBase` stack (us-east-1): Bedrock KB `claimcouncil-policy-kb`, data source `policy-docs-clauses`, service role. Vector rows live in the Aurora table and disappear with the cluster. Also: Cohere Rerank 3.5 Marketplace agreement on the account (usage-based; no charge unless used; not removed by `make destroy`).
-- `ClaimCouncil-Data` stack (us-east-1): 2 S3 buckets, 5 DynamoDB tables, VPC (2 isolated subnets, no NAT), Aurora PG 16.13 Serverless v2 (min 0 / max 2 ACU, auto-pause 5 min, Data API), DB secret. Idle cost: storage plus about $0.40/month for the secret. **Run `make destroy` when a work block ends** (destroy order: Agents, Gateway, KnowledgeBase, Data, Security). KB table `bedrock_integration.bedrock_kb` (vector(1024), HNSW, GIN full-text 'english', GIN metadata) exists; pgvector 0.8.1.
+- `ClaimCouncil-Data` stack (us-east-1): 2 S3 buckets, 7 DynamoDB tables, VPC (2 isolated subnets, no NAT), Aurora PG 16.13 Serverless v2 (min 0 / max 2 ACU, auto-pause 5 min, Data API), DB secret. Idle cost: storage plus about $0.40/month for the secret. **Run `make destroy` when a work block ends** (destroy order: Agents, Gateway, KnowledgeBase, Data, Security). KB table `bedrock_integration.bedrock_kb` (vector(1024), HNSW, GIN full-text 'english', GIN metadata) exists; pgvector 0.8.1.
 - `ClaimCouncil-Security` stack (us-east-1): KMS key + alias, Cognito user pool (4 groups, resource server, UI client + 3 M2M clients: orchestrator, fraud, adjudicator; hosted domain), $20 monthly budget. Remove with `make destroy`. NOTE: redeploys need `BUDGET_EMAIL` set or the budget is dropped.
 - `CDKToolkit` CloudFormation stack (us-east-1): CDK bootstrap S3 bucket, ECR repo, IAM roles. Created 2026-12-19. Negligible cost. NOT removed by `make destroy`; delete manually only when retiring the whole project.
 

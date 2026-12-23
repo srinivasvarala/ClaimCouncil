@@ -55,6 +55,22 @@ def _models(record: dict[str, Any], adjudicator: str | None) -> dict[str, Any]:
     return model_replay(record, llm, guard)
 
 
+def stored(record: dict[str, Any]) -> list[str]:
+    """What else the record holds, so a reader can see the decision can be explained later."""
+    v = record.get("versions") or {}
+    lines = [
+        f"  agent outputs: {', '.join(k for k, o in (record.get('outputs') or {}).items() if o)}",
+        f"  policy passages retrieved: {len(record.get('evidence') or [])}",
+    ]
+    lines += [f"  model ({role}): {model}" for role, model in (v.get("models") or {}).items()]
+    files = v.get("files") or {}
+    lines.append(f"  prompt and rule files hashed: {len(files)}")
+    lines += [f"    {name}  {digest}" for name, digest in list(files.items())[:2]]
+    lines.append(f"  guardrail version: {(v.get('guardrail') or {}).get('version') or 'n/a'}")
+    lines.append(f"  trace id: {record.get('trace_id') or 'n/a'}")
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="scripts.replay")
     ap.add_argument("claim_id", nargs="?")
@@ -81,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{before['claim_id']}: recorded {before['decision']} {before['payout']}")
     print(f"  rationale: {before['rationale']}")
     print(f"  citations: {', '.join(before['citations'])}")
+    print("\n".join(stored(record)))
     changed = diff(before, rules_replay(record))
     print(f"today's rules: {json.dumps(changed) if changed else 'no difference'}")
     if args.models:

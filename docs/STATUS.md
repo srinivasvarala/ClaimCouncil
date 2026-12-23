@@ -4,6 +4,11 @@ _Governed Multi-Agent Claims Adjudication on AWS_
 
 Last updated: 2026-12-21 (session 11; before it: end of session 10, plus a README rewrite after it for reviewers: governance and AWS-architecture lead, the architecture and governance diagrams in `docs/images/`, an AWS-services table, known limits; the README cost line is still only "cents" until the cost report is written; session 10: Phase 7 UI built, deployed, CLI verified live, pushed; session 9 before it: Phase 5 red-team fix deployed and verified live: demo 5/5, red team 23/23 with no money moved after the review fixes; Phase 6 as in session 8)
 
+## Session 13 (demo video): branch `demo-video`
+Recorded `docs/images/demo.{mp4,gif}` on the live stack with `scripts/record_demo.py` (`make record-demo`, `LIVE=1` for the deployed stack). Fixed on the way: a letter after review said the claim was still escalated; "pending review" was cut off in the UI; reason codes now have plain words; `make replay` lists what the record holds. `ClaimCouncil-Agents` redeployed with the letter fix. 577 tests pass.
+**Open:** the UI offers Approve on a $0 claim and says it can be retried; a model's ESCALATE is overridden by the rules (by design, but it shows in the demo); the demo's injection claim is also excluded by the policy. The tidied recorder was only rehearsed offline.
+**Live resources:** all 7 stacks still up; `make destroy && make verify-teardown` when finished.
+
 ## Session 12 (ADR 0009, ADR 0010, governance pack): branch `governance-features` (PR #2), deployed and tested live 2026-12-22, not merged
 Roadmap items 1, 2, 3 and 6: decision record and replay; autonomy levels and kill switch; escalation metrics, bake-off harness and counterfactual check; threat model, system card, NAIC mapping. `make test` 574 passed, mypy and `make synth` clean, scripted `make eval` passes, offline UI demo passes.
 **Live:** `ClaimCouncil-Data`, `Gateway`, `Agents` deployed from the branch. `make smoke` 34/34, `make demo` 5/5, `make redteam` 25/25. AgentCore Policy accepted full-size `record_json` (largest about 12.6k characters). The five demo records replay with no difference under the deployed rules. Kill switch checked by hand: a $2,800 claim waited for review and paid after senior approval; switch is off again.

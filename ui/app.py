@@ -31,7 +31,9 @@ from ui.client import (
     letter_text,
     money,
     node_path,
+    reason_text,
     review_card,
+    status_label,
     summarize,
     trace_rows,
 )
@@ -94,7 +96,7 @@ def decision_card(resp: dict[str, Any], role: str) -> None:
         st.error(error_message(sm.error))
         return
     cols = st.columns(5)
-    cols[0].metric("Status", sm.status.replace("_", " "))
+    cols[0].metric("Status", status_label(sm.status))
     cols[1].metric("Decision", sm.decision or "-")
     cols[2].metric("Computed payout", money(sm.payout))
     cols[3].metric("Outcome", sm.outcome or "-")
@@ -108,7 +110,7 @@ def decision_card(resp: dict[str, Any], role: str) -> None:
     if sm.citations:
         st.caption("Cited clauses: " + ", ".join(sm.citations))
     if sm.reasons:
-        st.caption("Reasons: " + ", ".join(sm.reasons))
+        st.caption("Why: " + "; ".join(reason_text(r) for r in sm.reasons))
     if role != "claimant" and (card := review_card(resp)):
         st.caption(f"Reviewer view: fraud score {card.get('fraud_score')}")
     if letter := letter_text(resp):

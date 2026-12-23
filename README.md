@@ -6,6 +6,11 @@
 
 > A proof of concept for learning and portfolio use: synthetic data, deployed and torn down with CDK, not production software. Everything below ran for real in `us-east-1`; anything not yet verified says so under [Known limits](#known-limits).
 
+## Demo
+[![Demo: a claim paid automatically, a flood denied, the kill switch holding a payment, a prompt injection stopped and a decision replayed](docs/images/demo.gif)](docs/images/demo.mp4)
+
+Recorded against the deployed stack with synthetic data ([MP4, 93 seconds](docs/images/demo.mp4)). Model waits are sped up 20x, the rest 1.25x. For the kill switch scene the claim comes from a claimant with no earlier claims. Re-record with `make record-demo` ([script](scripts/record_demo.py)).
+
 ## AWS architecture
 ![ClaimCouncil architecture: users, AgentCore Runtime orchestrator and fraud agent, Gateway with three checks, guardrails, data, observability, evaluation and platform](docs/images/architecture.png)
 
@@ -40,7 +45,7 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 | Live authorization checks on the gateway | **34 / 34** |
 | Live scorecard (40 golden claims, Sonnet judge) | accuracy **1.00**, payout error **0**, faithfulness **0.98**, retrieval recall@5 **0.97** |
 | Cost: the five-scenario live demo / the live eval run | **cents** (not itemized yet) / about **$1.40** |
-| Offline tests (no AWS needed) | **574**, plus a CI gate on every push |
+| Offline tests (no AWS needed) | **577**, plus a CI gate on every push |
 | Infrastructure | **7 CDK stacks**, cdk-nag clean, all resources `DESTROY` and tagged |
 
 ## AWS services and what each does here
@@ -114,7 +119,7 @@ Full list with owners and next steps: [docs/STATUS.md](docs/STATUS.md).
 Needs Python 3.12, `uv`, Node, Docker and an AWS account with Bedrock access for the live parts; the first three need none.
 ```bash
 uv sync
-make test                        # lint, types and 574 offline tests
+make test                        # lint, types and 577 offline tests
 make eval                        # scorecard vs the spec thresholds (scripted, free)
 make cli ARGS="--offline demo"   # the five scenarios plus the refusals, free
 make ui-offline                  # Streamlit UI with scripted models: file, trace, approve, feedback

@@ -36,6 +36,30 @@ ERRORS = {
 }
 
 
+REASONS = {
+    "autonomy_recommend": "automatic payment is switched off, so a person must approve",
+    "autonomy_shadow": "this cause of loss is in shadow mode: nothing is paid",
+    "above_autonomy_limit": "above the automatic payment limit",
+    "cause_excluded": "the policy excludes this cause of loss",
+    "below_deductible": "the loss does not exceed the deductible",
+    "payout_above_human_review_threshold": "large payout: a person must approve",
+    "fraud_score_at_or_above_threshold": "high fraud score: a person must review",
+    "guardrail_intervened": "a guardrail blocked content: a person must review",
+}
+
+
+def reason_text(code: str) -> str:
+    """A reason code in plain words, keeping the code so it can be found in the records."""
+    if code.startswith("adjudicator_overruled:"):
+        return f"the model suggested {code.split(':', 1)[1]}; the rules decided ({code})"
+    return f"{REASONS[code]} ({code})" if code in REASONS else code
+
+
+def status_label(status: str) -> str:
+    """Short enough for a metric tile (`pending review` is cut off)."""
+    return "in review" if status == "pending_review" else status.replace("_", " ")
+
+
 def error_message(code: str | None) -> str:
     code = code or "unknown"
     if code.startswith("timeout_or_network"):

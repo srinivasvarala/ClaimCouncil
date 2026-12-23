@@ -92,3 +92,13 @@ def test_letter_and_review_views():
     assert letter_text({"letter": {"subject": "S", "body": "B"}}) == "S\n\nB"
     assert letter_text({}) is None
     assert review_card({"review": {"payout": 5}}) == {"payout": 5} and review_card({}) is None
+
+
+def test_status_and_reasons_are_shown_in_plain_words():
+    from ui.client import reason_text, status_label
+
+    assert status_label("pending_review") == "in review"
+    assert status_label("completed") == "completed"
+    assert "a person must approve (autonomy_recommend)" in reason_text("autonomy_recommend")
+    assert "suggested PARTIAL" in reason_text("adjudicator_overruled:PARTIAL")
+    assert reason_text("something_new") == "something_new"

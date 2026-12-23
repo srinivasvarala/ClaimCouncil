@@ -4,7 +4,7 @@
 
 **A working build of AI governance and AWS architecture for agents that act on money.** ClaimCouncil adjudicates homeowners insurance claims with a council of cooperating agents on **Amazon Bedrock AgentCore + LangGraph**, and every control that keeps them safe is a named AWS service you can point at: identity (Cognito, AgentCore Identity), policy (AgentCore Gateway + Cedar), model safety (Bedrock Guardrails, Automated Reasoning), data protection (KMS, Secrets Manager), and operations (OpenTelemetry, CloudWatch, X-Ray, Budgets). The principle is **models propose, code decides**: no model can approve, price or pay a claim, every dollar amount comes from deterministic code, every payment passes an enforced Cedar policy, and every large or suspicious claim stops for a human.
 
-> A proof of concept for learning and portfolio use: synthetic data, deployed and torn down with CDK, not production software. Everything below ran for real in `us-east-1`; anything not yet verified says so under [Known limits](#known-limits).
+> A proof of concept for learning and portfolio use: synthetic data, deployed and torn down with CDK, not production software. Everything below ran for real in `us-east-1`; anything not yet verified says so under [Known limits](#known-limits). The AWS stacks are torn down between uses (last on 2026-12-22); [Try it](#try-it) rebuilds them.
 
 ## Demo
 [![Demo: a claim paid automatically, a flood denied, the kill switch holding a payment, a prompt injection stopped and a decision replayed](docs/images/demo.gif)](docs/images/demo.mp4)
@@ -73,7 +73,7 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 | Service | Implemented |
 |---|---|
 | **Aurora Serverless v2 (PostgreSQL + pgvector)** | The knowledge-base vector store. Scales to 0 ACU and pauses when idle. |
-| **Amazon DynamoDB** | Five on-demand tables: claims, policies, payments, vendor watchlist, and an audit log written on every allow and deny. |
+| **Amazon DynamoDB** | Seven on-demand tables: claims, policies, payments, vendor watchlist, an audit log written on every allow and deny, decision records and the autonomy controls. |
 | **AWS Lambda** | Five ARM64 functions: four MCP tools plus the gateway interceptor. The payment tool re-checks the rules itself (defense in depth). |
 | **Amazon S3, Amazon ECR** | Policy documents and attachments (encrypted); ARM64 agent images. |
 
@@ -109,7 +109,9 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 - The bake-off and the counterfactual check have not been run with live models. Replay with models was run live once, on one claim.
 - The Streamlit app has been clicked through live once; it still offers **Approve** on a $0 claim, which is refused.
 - The architecture diagrams do not yet show the decision record, autonomy levels or kill switch.
-- The one full `make destroy` removed all seven stacks but left 10 small log groups, so teardown is not yet clean; `make verify-teardown` also reports a few items that are already gone.
+- The one full `make destroy` removed all seven stacks but left 10 small log groups, which were deleted by hand. `make verify-teardown` still reports an already-deleted user pool, the KMS key waiting out its deletion period and the CDK bootstrap stack, so it has not yet returned clean.
+- The rebuild steps under Try it are taken from the code; they have not been run in that order on a clean account.
+- Letters do not say that AI was used or offer an appeal, and there is no record retention schedule.
 - Online evaluation cleanly scored only 5 sessions in each of two runs (of 13 and 24); the built-in judges cannot see tool results (traces carry ids only, by design), so treat those scores as a smoke signal.
 - About half of benign claims escalate because the output guardrail's misconduct filter flags fraud discussion. They never pay, but it is noisy.
 - 40 synthetic claims and one judge: the evaluation shows the mechanisms work, not that it would handle real claims.
@@ -117,20 +119,32 @@ Six layers, each mapped to the AWS service that enforces it. The rule underneath
 Full list with owners and next steps: [docs/STATUS.md](docs/STATUS.md).
 
 ## Try it
-Needs Python 3.12, `uv`, Node, Docker and an AWS account with Bedrock access for the live parts; the first three need none.
+Needs Python 3.12 and `uv`; the live part also needs Node, Docker and an AWS account with Bedrock model access.
+
+Free, no AWS:
 ```bash
 uv sync
-make test                        # lint, types and 577 offline tests
-make eval                        # scorecard vs the spec thresholds (scripted, free)
-make cli ARGS="--offline demo"   # the five scenarios plus the refusals, free
+make test                        # lint, types and 577 offline tests (make synth is separate)
+make eval                        # scorecard vs the spec thresholds (scripted models)
+make cli ARGS="--offline demo"   # the five scenarios plus the refusals
 make ui-offline                  # Streamlit UI with scripted models: file, trace, approve, feedback
-make deploy                      # 7 stacks (set BUDGET_EMAIL for the budget alarm)
-make seed APPLY=1                # load the synthetic data
-make demo                        # five scenarios through the deployed agents (cents)
-make redteam                     # 25 adversarial cases through the deployed agents (cents)
-make ui                          # the same UI against the deployed stack
+```
+
+Live (creates billable resources; set `AWS_PROFILE` and `BUDGET_EMAIL`):
+```bash
+make bootstrap                                # once per account and region
+uv run python -m scripts.transaction_search   # account setting; takes about 5 minutes
+npx cdk deploy ClaimCouncil-Security ClaimCouncil-Data
+uv run python scripts/aurora_setup.py         # the knowledge base table and indexes
+uv run python -m scripts.warmup               # the database must be awake for the next step
+make deploy                                   # the remaining stacks
+make seed APPLY=1                             # synthetic policies and claims
+uv run python -m scripts.ingest               # policy wording into the knowledge base
+make demo                                     # five scenarios through the deployed agents (cents)
+make redteam                                  # 25 adversarial cases (cents)
+make ui                                       # the same UI against the deployed stack
 make destroy && make verify-teardown
 ```
 
 ## Read more
-[Intent](docs/intent.md) · [Spec](docs/spec.md) · [ADRs](docs/adr/) (the research, trade-offs and what was unverified) · [Evaluation](docs/evaluation.md) · [Status](docs/STATUS.md) · [Threat model](docs/threat-model.md) · Results: [demo](docs/results/demo.md), [red team](docs/results/redteam.md), [retrieval](docs/results/retrieval.md)
+[Intent](docs/intent.md) · [Spec](docs/spec.md) · [ADRs](docs/adr/) (the research, trade-offs and what was unverified) · [Evaluation](docs/evaluation.md) · [Status](docs/STATUS.md) · [Threat model](docs/threat-model.md) · Screenshots: dashboard [costs](docs/images/dashboard-cost.png) and [trends](docs/images/dashboard-trends.png), one trace [intake](docs/images/trace-intake.png) and [agents](docs/images/trace-agents.png) · Results: [demo](docs/results/demo.md), [red team](docs/results/redteam.md), [retrieval](docs/results/retrieval.md)

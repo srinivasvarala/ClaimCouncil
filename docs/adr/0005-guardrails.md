@@ -1,6 +1,6 @@
 # ADR 0005: Bedrock Guardrails, Automated Reasoning and the adversarial eval
 
-Date: 2026-12-20. Status: implemented, tested offline and deployed once; **live tuning paused** (see the deploy findings at the end). No live demo or red-team results yet.
+Date: 2026-12-20. Status: implemented, deployed and tested live; see "Live results" (the later sections supersede the paused first run under "Deploy findings").
 
 ## Context
 Phase 5 adds the last model-facing defence from spec 4.6 and 4.7: Bedrock Guardrails on every model call, an Automated Reasoning (AR) check on the decision, and a red-team eval. The layers already in place stay: spotlighting, strict Pydantic validation, deterministic `rules.py`, Cedar and the letter PII and dollar check. The rule from ADR 0004 still holds: no model authorizes money, so the guardrail is an extra net, not the control.

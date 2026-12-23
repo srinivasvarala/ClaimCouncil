@@ -1,7 +1,7 @@
 # ADR 0007: UI sign-in and feedback on the trace
 
 Status: built; the CLI and the `feedback` action verified live (2026-12-21, session 10); the Streamlit
-app is tested offline only.
+app was clicked through live once on 2026-12-22 (session 13).
 
 ## Context
 Spec FR-11 asks for a CLI and a Streamlit UI that file claims, show the live trace, run human

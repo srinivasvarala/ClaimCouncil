@@ -2,7 +2,7 @@
 
 _Governed Multi-Agent Claims Adjudication on AWS_
 
-Status: v0.7 (decision record, autonomy levels and governance pack of ADR 0009 and 0010 built, deployed and tested live. v0.6: claim-integrity rules of ADR 0008 deployed: smoke 34/34, demo 5/5, red team 25/25; the live scorecard below describes v0.5. Phases 0-6 deployed and verified live: guardrails and the red team (23/23 live), tracing and dashboard (4.8), offline evals (live scorecard passes) and online evaluation (4.9, partial first run; see `evaluation.md`). The UI (FR-11, Phase 7) is built (ADR 0007): CLI and feedback spans verified live, the Streamlit app tested offline. `make verify-teardown` is built and tested against fake clients and run read-only on the live stack (it reports NOT CLEAN while the stack is up, as it should); a clean result after `make destroy` is not yet seen. See `intent.md` for the why, `STATUS.md` for progress.
+Status: v0.8 (2026-12-22). Phases 0-7 are built; decision records, autonomy levels and the claim-integrity rules (ADR 0008-0010) were deployed and tested live: smoke 34/34, demo 5/5, red team 25/25. The live scorecard describes the rules before ADR 0008. Online evaluation gave partial results. The stacks were destroyed on 2026-12-22 (see section 9 for what is and is not met). See `intent.md` for the why, `STATUS.md` for progress.
 
 ## 1. Scope
 A multi-agent system that adjudicates synthetic homeowners insurance claims on AWS. Agents run on Amazon Bedrock AgentCore Runtime, orchestrated by LangGraph, and call tools through AgentCore Gateway (MCP). Deterministic controls (Cedar policy, Bedrock Guardrails, human approval) wrap the LLM steps.
@@ -20,7 +20,7 @@ A multi-agent system that adjudicates synthetic homeowners insurance claims on A
 | FR-6 | The Adjudicator reconciles agent outputs and requests human review when: payout > $5,000, fraud score ≥ 0.7, or agents disagree. Also when the claim looks like a duplicate or automatic payments to the claimant would pass $5,000 in 30 days (ADR 0008). |
 | FR-7 | A `senior_adjuster` can approve or reject an escalated claim; the graph resumes from its checkpoint. |
 | FR-8 | A Communications agent drafts a plain-language letter that contains no PII beyond what the claimant supplied. |
-| FR-9 | All tool access goes through AgentCore Gateway as MCP tools. A local stdio MCP server exists for developer use. |
+| FR-9 | All tool access goes through AgentCore Gateway as MCP tools. A local stdio MCP server for developer use is also planned (not built). |
 | FR-10 | Every decision writes an append-only audit record: claim ID, inputs hash, agent outputs, citations, policy decisions, guardrail interventions, human actions, trace ID. Met by the decision record (ADR 0009), with two differences: the hash covers the whole record rather than the inputs alone, and Cedar denials are still only in traces. |
 | FR-12 | A loss outside the policy period is denied; policy sublimits and endorsement caps are applied by code; a decided claim whose payment or review was lost can be continued; whoever filed a claim cannot approve it (ADR 0008). |
 | FR-13 | How much the system may do alone is set per cause of loss (`shadow`, `recommend`, `auto`) with a kill switch, enforced by the payment tool (ADR 0010). |
@@ -119,7 +119,7 @@ Checkpointer: AgentCore Memory (`AgentCoreMemorySaver`, fixed `actor_id`, `threa
 | `policy-admin` | Lambda | `get_policy`, `list_endorsements` |
 | `fraud-signals` | Lambda | `claim_history`, `vendor_watchlist` |
 | `valuation` | OpenAPI (Lambda URL) | `estimate_repair`, `depreciate` |
-| `claims-docs` | local stdio (dev only) | `search_scenarios`, `read_adr` |
+| `claims-docs` (not built) | local stdio (dev only) | `search_scenarios`, `read_adr` |
 
 Gateway: Cognito M2M inbound auth, semantic tool search on, Cedar policy engine attached (`ENFORCE`), a REQUEST interceptor that verifies the end user's token and injects `acting_user` (ADR 0003). Client: our own `GatewayClient` (`agents/shared/gateway.py`), plain JSON-RPC `tools/call` over httpx, because `langchain-mcp-adapters` was archived (ADR 0004). Tool schemas are generated from the Pydantic models in `mcp_servers/common/models.py` (`mcp_servers/tool_schemas.py`). Every write and every denial is appended to the audit table.
 
@@ -160,7 +160,7 @@ One Bedrock guardrail (Standard tier, US cross-Region profile, numbered version)
 - **Known residual risk:** a compromised Coverage model that says "covered" and cites a real clause can steer a small claim past the rules (ADR 0005).
 
 ### 4.8 Observability
-_Status (session 8): deployed; traces and the dashboard queries verified on real spans; online evaluation deployed DISABLED and unscored. See ADR 0006 ("Live deploy findings")._
+_Status (session 8): deployed; traces and the dashboard queries verified on real spans; online evaluation deploys DISABLED; two later runs gave partial scores (`evaluation.md` 2.4). See ADR 0006 ("Live deploy findings")._
 - AgentCore Observability with ADOT/OpenTelemetry. One trace per claim; spans per graph node, LLM call, tool call, guardrail call and Cedar decision.
 - Span attributes: `claim.id`, `agent.name`, `model.id`, `tokens.in/out`, `cost.usd` (computed), `policy.decision`, `guardrail.action`.
 - CloudWatch GenAI Observability dashboard plus a custom dashboard (`ClaimCouncil`, Logs Insights widgets over `aws/spans`): cost per request, decision distribution, escalations and guardrail interventions over time, Cedar/tool denials, p95 latency per node. Built: `scripts/transaction_search.py` (account-level, `make destroy` reverts it), `ObservabilityStack` (span retention, Gateway telemetry), the dashboard in `AgentsStack` over the runtime log groups (Runtime writes spans there, not to `aws/spans`), spans from `agents/shared/telemetry.py` (attributes are ids, codes and numbers only; ADOT content capture is opted out).
@@ -191,12 +191,13 @@ _Status (session 8): deployed; traces and the dashboard queries verified on real
 | Stack | Contents |
 |---|---|
 | `SecurityStack` | KMS key, Cognito pool, groups, clients, resource servers, AgentCore Identity credential providers, AWS Budget |
-| `DataStack` | S3 buckets, DynamoDB tables, Aurora Serverless v2 (min 0 ACU), Bedrock KB and data source |
+| `DataStack` | S3 buckets, DynamoDB tables, VPC, Aurora Serverless v2 (min 0 ACU) |
+| `KnowledgeBaseStack` | Bedrock KB and data source on the Aurora table (the table is created first by `scripts/aurora_setup.py`) |
 | `GatewayStack` | Lambda MCP targets, valuation OpenAPI target, AgentCore Gateway, Cedar policy engine and policies |
 | `AgentsStack` | ECR image assets (ARM64), orchestrator and fraud Runtimes, Memory, **Bedrock Guardrail and Automated Reasoning policy** (`infra/stacks/guardrail_construct.py`); Memory telemetry, ADOT launch and span privacy settings |
 | `ObservabilityStack` | 3-day `aws/spans` retention and Gateway vended telemetry (Transaction Search is enabled by `scripts/transaction_search.py`) |
 | `EvaluationsStack` | custom evaluator, online evaluation config (DISABLED by default), evaluation role, results log group |
-Gaps in CDK L2 coverage for AgentCore features are bridged by custom resources in `infra/constructs/`. Region: us-east-1. `RemovalPolicy.DESTROY` everywhere.
+Gaps in CDK L2 coverage for AgentCore features are bridged by custom resources in `infra/custom/`. Region: us-east-1. `RemovalPolicy.DESTROY` everywhere.
 
 ## 6. Repository layout
 See the plan layout: `infra/`, `agents/{orchestrator,fraud,shared}`, `mcp_servers/`, `policies/`, `data/`, `evals/`, `ui/`, `docs/`, `Makefile`, `.github/workflows/`.
@@ -212,7 +213,7 @@ See the plan layout: `infra/`, `agents/{orchestrator,fraud,shared}`, `mcp_server
 7. UI and portfolio polish
 
 ## 8. Cost plan
-- Models: Nova Lite and Haiku for workers, Sonnet only for the Adjudicator and the judge. Target under $0.10 per claim, with a prompt budget per node.
+- Models: Haiku for workers, Sonnet only for the Adjudicator and the judge. Target under $0.10 per claim, with a prompt budget per node.
 - Infra: all pay-per-use or scale-to-zero. Deploy only during work sessions, then `make destroy`. Keep seed data and KB documents in git so the environment can be rebuilt.
 - Guard: AWS Budget alarm at $20, plus an eval-run cap (max claims per run).
 
@@ -225,6 +226,18 @@ See the plan layout: `infra/`, `agents/{orchestrator,fraud,shared}`, `mcp_server
 6. `pytest`, ruff, mypy, bandit, `cdk synth` with cdk-nag all pass in CI.
 7. `make destroy && make verify-teardown` leaves zero tagged resources.
 8. README has: pitch, architecture diagram, feature-to-implementation map, eval scorecard, cost report, demo GIF, teardown instructions.
+
+Status on 2026-12-22:
+| # | State |
+|---|---|
+| 1 | Not tested on a clean account; needs the manual steps in the README |
+| 2 | CLI and `make demo` met live; the UI was clicked through live once, not for all five scenarios |
+| 3 | Met (`make smoke` 34/34) |
+| 4 | Scripted run passes; the last live run predates ADR 0008 |
+| 5 | Traces met; online scores partial |
+| 6 | Met |
+| 7 | Not met: log groups had to be deleted by hand and `verify-teardown` still reports items (STATUS session 15) |
+| 8 | All but the cost report |
 
 ## 10. Risks and open items
 See `STATUS.md` (open questions). The main risks are AgentCore CDK coverage, KB hybrid search on Aurora, Automated Reasoning availability in us-east-1, and the ARM64 container build path.

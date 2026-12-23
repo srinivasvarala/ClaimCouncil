@@ -2,6 +2,7 @@
 Agents stack. No AWS calls."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -122,6 +123,7 @@ def test_the_dashboard_covers_cost_decisions_escalations_guardrail_and_cedar(tem
     ):
         assert needle in body
     assert "claim.narrative" not in body and "description" not in body
+    assert not re.search(r"\|\s*\|", body), "a doubled pipe makes CloudWatch reject the query"
 
 
 def test_both_runtimes_keep_prompt_text_out_of_spans(templates):

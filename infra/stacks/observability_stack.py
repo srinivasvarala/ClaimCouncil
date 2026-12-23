@@ -102,6 +102,12 @@ class ObservabilityStack(cdk.Stack):
         )
 
 
+def _lines(query: str) -> list[str]:
+    """CDK joins `query_lines` with a leading `| ` on each, so a pipe of our own would double it and
+    CloudWatch rejects the whole query."""
+    return [line.strip().removeprefix("|").strip() for line in query.strip().splitlines()]
+
+
 def build_dashboard(scope: Construct, log_group_names: list[str]) -> cw.Dashboard:
     """The ClaimCouncil dashboard: Logs Insights widgets over the runtime log groups, where AgentCore
     Runtime writes the ADOT spans (stream `spans`; verified live: `aws/spans` stays empty for
@@ -111,7 +117,7 @@ def build_dashboard(scope: Construct, log_group_names: list[str]) -> cw.Dashboar
         return cw.LogQueryWidget(
             title=title,
             log_group_names=log_group_names,
-            query_lines=[line.strip() for line in query.strip().splitlines()],
+            query_lines=_lines(query),
             view=cw.LogQueryVisualizationType.TABLE,
             width=width,
             height=6,
@@ -121,7 +127,7 @@ def build_dashboard(scope: Construct, log_group_names: list[str]) -> cw.Dashboar
         return cw.LogQueryWidget(
             title=title,
             log_group_names=log_group_names,
-            query_lines=[line.strip() for line in query.strip().splitlines()],
+            query_lines=_lines(query),
             view=cw.LogQueryVisualizationType.BAR,
             width=width,
             height=6,

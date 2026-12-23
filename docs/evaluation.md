@@ -15,7 +15,8 @@ allowed to stand in for the other.
 | Gate | Fails the run if a spec 4.9 target is missed | Observational: scores in CloudWatch (first run: partial, see 2.4) |
 
 Every number below is from a real run in this repository. Where a number was bad, the section says
-what was wrong and what was changed.
+what was wrong and what was changed. The AWS stacks used for the live runs were destroyed on
+2026-12-22; anything live needs a redeploy first (README, "Try it").
 
 ---
 
